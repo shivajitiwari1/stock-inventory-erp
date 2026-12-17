@@ -45,10 +45,16 @@ function readConfig(): DbConfig {
 
   host = host ?? '127.0.0.1';
 
+  // Localhost-only by default. A remote host is allowed ONLY with an explicit
+  // opt-in (e.g. a deliberate cloud deployment), never silently.
+  const allowNonLocal = process.env.ALLOW_NONLOCAL_DB === 'true';
   if (!LOCAL_HOSTS.has(host)) {
-    throw new Error(
-      `Refusing to connect to non-local database host "${host}". This application is configured for localhost only.`
-    );
+    if (!allowNonLocal) {
+      throw new Error(
+        `Refusing to connect to non-local database host "${host}". This application is configured for localhost only (set ALLOW_NONLOCAL_DB=true only for a deliberate deployment).`
+      );
+    }
+    console.warn(`[db] Connecting to non-local database host "${host}" (ALLOW_NONLOCAL_DB=true).`);
   }
 
   return { host, port, user, password, database };
@@ -74,6 +80,8 @@ export function getPool(): Pool {
       queueLimit: 0,
       charset: 'utf8mb4',
       dateStrings: true,
+      // Managed MySQL/TiDB requires TLS; enabled explicitly for cloud deployments.
+      ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2' } : undefined,
     });
   }
   return globalForPool.__erpMysqlPool;
