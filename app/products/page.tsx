@@ -260,6 +260,7 @@ export default function ProductsPage() {
               writeCache(updated);
               return updated;
             });
+            fetchData(); // refresh inventory so the new stock status shows without a page reload
             if (isNew) {
               // Bust stock management and inventory caches so new product appears immediately
               try {
@@ -305,7 +306,7 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
     e.preventDefault();
     const openingQuantity = parseInt(formData.openingQuantity) || 0;
     if (!product && openingQuantity > 0 && !warehouseId) {
-      window.alert('Opening quantity ke liye pehle Warehouse select karo.');
+      window.alert('Please select a warehouse before entering an opening quantity.');
       return;
     }
     setSaving(true);
@@ -407,9 +408,12 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
           )}
 
           {product && (
-            <p className="text-xs text-gray-400 dark:text-slate-500">
-              Stock quantity is managed from the Inventory page - product edits never change stock.
-            </p>
+            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg px-3 py-2.5 text-xs text-blue-700 dark:text-blue-300">
+              Quantity is not editable here. To update stock, go to{' '}
+              <a href="/inventory" className="font-semibold underline hover:text-blue-900 dark:hover:text-blue-200">Inventory</a>
+              {' '}or manage movements in{' '}
+              <a href="/stock-management" className="font-semibold underline hover:text-blue-900 dark:hover:text-blue-200">Stock Management</a>.
+            </div>
           )}
 
           <div>
