@@ -52,7 +52,7 @@ const NavItem = React.memo(function NavItem({
       }`}
     >
       <Icon className="w-5 h-5 shrink-0" />
-      {showLabel && <span className="truncate">{label}</span>}
+      {showLabel && <span className="truncate text-[13px]">{label}</span>}
     </Link>
   );
 });
