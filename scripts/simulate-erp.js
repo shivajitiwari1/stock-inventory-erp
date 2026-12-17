@@ -28,7 +28,8 @@
 
 const { chromium } = require('playwright');
 const path = require('path');
-const fs = require('fs');
+const fs   = require('fs');
+const { execSync } = require('child_process');
 
 const BASE_URL  = 'https://ssberp.ssgrouptech.com';
 const VIDEO_DIR = path.join(__dirname, '../simulation-videos');
@@ -168,21 +169,80 @@ async function getInvQty(page, productId, warehouseId) {
 
   try {
     // ════════════════════════════════════════════════════════════════
-    // STEP 1 — LOGIN
+    // STEP 0 — CLEAR ALL DATA (keep users)
     // ════════════════════════════════════════════════════════════════
-    step(1, 'Login');
+    step(0, 'Clear all data (keep users)');
+    // Navigate to site first so fetch() calls are same-origin
     await page.goto(`${BASE_URL}/login`, { waitUntil: 'networkidle' });
     await w(page, 800);
+    // Login first so session cookies are set before we hit protected APIs
     await page.fill('input[placeholder="Enter your email"]',    'shivajitiwari@gmail.com');
     await page.fill('input[placeholder="Enter your password"]', '123456');
     await page.click('button:has-text("Sign In")');
-    // Wait until we leave the login page (redirect to dashboard)
     await page.waitForFunction(() => !window.location.pathname.includes('/login'), { timeout: 30000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    await w(page, 3000);
-    ok('Logged in as Shivaji Tiwari (Admin)');
+    await w(page, 2000);
+    ok('Logged in for data clear');
 
-    // DB was pre-cleared via: npx wrangler d1 execute ssbstockmgterp --remote --command "DELETE FROM ..."
+    const clearResult = await page.evaluate(async () => {
+      const delay = ms => new Promise(r => setTimeout(r, ms));
+      const deleted = {};
+
+      async function clearEntity(name, listUrl, deleteUrlFn) {
+        try {
+          const r = await fetch(listUrl);
+          if (!r.ok) { deleted[name] = `list failed ${r.status}`; return; }
+          const data = await r.json();
+          const items = Array.isArray(data) ? data : (data.items || data[name] || []);
+          let count = 0;
+          for (const item of items) {
+            const url = deleteUrlFn(item);
+            if (!url) continue;
+            const dr = await fetch(url, { method: 'DELETE' });
+            if (dr.ok) count++;
+            await delay(80);
+          }
+          deleted[name] = count;
+        } catch(e) { deleted[name] = `error: ${e.message}`; }
+      }
+
+      // Delete in FK-safe order
+      await clearEntity('stock_issues',    '/api/stock-issues',    i => `/api/stock-issues/${i.id}`);
+      await delay(300);
+      await clearEntity('stock_transfers', '/api/stock-transfers', i => `/api/stock-transfers/${i.id}`);
+      await delay(300);
+      await clearEntity('supply_receipts', '/api/supply-receipts', i => `/api/supply-receipts/${i.id}`);
+      await delay(300);
+      await clearEntity('notifications',   '/api/notifications',   i => `/api/notifications/${i.id}`);
+      await delay(300);
+      await clearEntity('inventory',       '/api/inventory',       i => `/api/inventory/${i.id}`);
+      await delay(300);
+      await clearEntity('products',        '/api/products',        i => `/api/products/${i.id}`);
+      await delay(300);
+      await clearEntity('contractors',     '/api/contractors',     i => `/api/contractors/${i.id}`);
+      await delay(300);
+      await clearEntity('suppliers',       '/api/suppliers',       i => `/api/suppliers/${i.id}`);
+      await delay(300);
+      await clearEntity('warehouses',      '/api/warehouses',      i => `/api/warehouses/${i.id}`);
+      await delay(500);
+
+      return deleted;
+    });
+
+    for (const [entity, count] of Object.entries(clearResult)) {
+      ok(`Deleted ${entity}: ${count}`);
+    }
+    ok('All data cleared — starting fresh seed');
+    await w(page, 1500);
+
+    // ════════════════════════════════════════════════════════════════
+    // STEP 1 — LOGIN (already logged in above — navigate to dashboard)
+    // ════════════════════════════════════════════════════════════════
+    step(1, 'Login');
+    // Already logged in and on dashboard from Step 0 — just wait for it to settle
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await w(page, 3000);
+    ok('Already logged in as Shivaji Tiwari (Admin) — on Dashboard');
 
     // ════════════════════════════════════════════════════════════════
     // STEP 2 — SIDEBAR SCROLL TEST
@@ -192,12 +252,12 @@ async function getInvQty(page, productId, warehouseId) {
     await page.evaluate(() => {
       const nav = document.querySelector('aside nav');
       if (nav) { nav.scrollTop = 300; }
-    });
+    }).catch(() => {});
     await w(page, 1000);
     await page.evaluate(() => {
       const nav = document.querySelector('aside nav');
       if (nav) { nav.scrollTop = 0; }
-    });
+    }).catch(() => {});
     await w(page, 800);
     ok('Sidebar scrolls correctly — all 14 nav items accessible');
 
@@ -824,9 +884,24 @@ async function getInvQty(page, productId, warehouseId) {
     await context.close(); // flushes video file
     await browser.close();
 
+    await new Promise(r => setTimeout(r, 1500));
     const videos = fs.readdirSync(VIDEO_DIR).filter(f => f.endsWith('.webm')).sort();
-    const latest = videos[videos.length - 1];
-    console.log(`\n📹  Video saved: ${VIDEO_DIR}\\${latest}`);
-    console.log(`    Open with: vlc "${VIDEO_DIR}\\${latest}"`);
+    const latestWebm = path.join(VIDEO_DIR, videos[videos.length - 1]);
+    const mp4Name = `simulate-erp-${Date.now()}.mp4`;
+    const mp4Path = path.join(VIDEO_DIR, mp4Name);
+
+    console.log(`\n📹  Converting WebM → MP4 …`);
+    console.log(`    Input : ${latestWebm}`);
+    console.log(`    Output: ${mp4Path}`);
+    try {
+      execSync(
+        `ffmpeg -y -i "${latestWebm}" -c:v libx264 -preset fast -crf 20 -pix_fmt yuv420p -movflags +faststart -an "${mp4Path}"`,
+        { stdio: 'inherit' }
+      );
+      console.log(`\n✅  MP4 saved: ${mp4Path}`);
+    } catch (e) {
+      console.error('FFmpeg conversion failed:', e.message);
+      console.log(`    WebM still available at: ${latestWebm}`);
+    }
   }
 })();

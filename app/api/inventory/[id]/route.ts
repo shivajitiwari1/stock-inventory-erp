@@ -1,65 +1,105 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { d1Query, d1Run } from '@/lib/d1';
+import { RowDataPacket } from 'mysql2/promise';
+import { withTransaction } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
+import { postStockEvent } from '@/services/stockService';
 
-export async function GET(_request: NextRequest, context: any) {
+type RouteContext = { params: Promise<{ id: string }> };
+
+function errorResponse(error: unknown) {
+  const status = (error as { status?: number })?.status;
+  if (status) return NextResponse.json({ error: (error as Error).message }, { status });
+  return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+}
+
+export async function GET(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const rows = await d1Query<any>('SELECT * FROM inventory WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const rows = await withTransaction((conn) =>
+      conn.query<RowDataPacket[]>('SELECT * FROM inventory WHERE id = ? AND companyId = ?', [id, user.companyId])
+        .then(([r]) => r)
+    );
     if (rows.length === 0) {
       return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
     }
     return NextResponse.json(rows[0]);
   } catch (error) {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return errorResponse(error);
   }
 }
 
-export async function PUT(request: NextRequest, context: any) {
+/**
+ * Quantities are stock mutations: changes are routed through the central
+ * stock transaction engine (never direct UPDATE of balances).
+ */
+export async function PUT(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
 
-    const existing = await d1Query<any>('SELECT * FROM inventory WHERE id = ?', [id]);
-    if (existing.length === 0) {
-      return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
+    if (body.reservedQuantity !== undefined || body.damagedQuantity !== undefined || body.lostQuantity !== undefined || body.totalQuantity !== undefined) {
+      return NextResponse.json(
+        { error: 'Reserved/damaged/lost/total quantities cannot be edited here - use dedicated stock transactions' },
+        { status: 400 }
+      );
     }
 
-    const now = new Date().toISOString();
-    const current = existing[0];
+    const updated = await withTransaction(async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>('SELECT * FROM inventory WHERE id = ? AND companyId = ? FOR UPDATE', [id, user.companyId]);
+      const current = rows[0];
+      if (!current) throw Object.assign(new Error('Inventory item not found'), { status: 404 });
 
-    const productId        = body.productId        ?? current.productId;
-    const warehouseId      = body.warehouseId      ?? current.warehouseId;
-    const totalQuantity    = body.totalQuantity     ?? current.totalQuantity;
-    const availableQuantity = body.availableQuantity ?? current.availableQuantity;
-    const reservedQuantity = body.reservedQuantity  ?? current.reservedQuantity;
-    const damagedQuantity  = body.damagedQuantity   ?? current.damagedQuantity;
-    const lostQuantity     = body.lostQuantity      ?? current.lostQuantity;
+      const targetAvailable = body.availableQuantity !== undefined ? Number(body.availableQuantity) : Number(current.availableQuantity);
+      if (!Number.isFinite(targetAvailable) || targetAvailable < 0) {
+        throw Object.assign(new Error('availableQuantity must be a non-negative number'), { status: 400 });
+      }
+      const delta = targetAvailable - Number(current.availableQuantity);
+      if (delta !== 0) {
+        await postStockEvent(conn, {
+          companyId: user.companyId,
+          productId: current.productId,
+          warehouseId: current.warehouseId,
+          bucket: 'AVAILABLE',
+          qtyDelta: delta,
+          sourceType: 'ADJUSTMENT',
+          sourceId: `inv-edit-${id}`,
+          actorId: user.id,
+          actorName: user.name,
+          idempotencyScope: `ADJ:${id}:${Date.now()}:${delta}`,
+        });
+      }
 
-    await d1Run(
-      `UPDATE inventory
-       SET productId = ?, warehouseId = ?, totalQuantity = ?, availableQuantity = ?, reservedQuantity = ?, damagedQuantity = ?, lostQuantity = ?, lastUpdated = ?
-       WHERE id = ?`,
-      [productId, warehouseId, totalQuantity, availableQuantity, reservedQuantity, damagedQuantity, lostQuantity, now, id]
-    );
+      const [after] = await conn.query<RowDataPacket[]>('SELECT * FROM inventory WHERE id = ? AND companyId = ?', [id, user.companyId]);
+      return after[0];
+    });
 
-    const updated = await d1Query<any>('SELECT * FROM inventory WHERE id = ?', [id]);
-    return NextResponse.json(updated[0]);
+    return NextResponse.json(updated);
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to update inventory' }, { status: 500 });
+    return errorResponse(error);
   }
 }
 
-export async function DELETE(_request: NextRequest, context: any) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const existing = await d1Query<any>('SELECT * FROM inventory WHERE id = ?', [id]);
-    if (existing.length === 0) {
-      return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
-    }
+    const user = await getAuthUser(request);
 
-    await d1Run('DELETE FROM inventory WHERE id = ?', [id]);
+    await withTransaction(async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>('SELECT * FROM inventory WHERE id = ? AND companyId = ? FOR UPDATE', [id, user.companyId]);
+      const current = rows[0];
+      if (!current) throw Object.assign(new Error('Inventory item not found'), { status: 404 });
+      const total = ['availableQuantity', 'reservedQuantity', 'damagedQuantity', 'lostQuantity']
+        .reduce((sum, key) => sum + Number(current[key] ?? 0), 0);
+      if (total !== 0) {
+        throw Object.assign(new Error('Cannot delete inventory with stock - post an adjustment first'), { status: 409 });
+      }
+      await conn.query('DELETE FROM inventory WHERE id = ? AND companyId = ?', [id, user.companyId]);
+    });
+
     return NextResponse.json({ message: 'Inventory item deleted successfully' });
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to delete inventory item' }, { status: 500 });
+    return errorResponse(error);
   }
 }

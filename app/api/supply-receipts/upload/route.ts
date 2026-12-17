@@ -1,11 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { put } from '@vercel/blob';
-import { d1Run } from '@/lib/d1';
+import fs from 'fs';
 import path from 'path';
+import { d1Run } from '@/lib/d1';
 
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png']);
-// IDs are alphanumeric (timestamp + random suffix) — no slashes or dots allowed
+// IDs are alphanumeric (timestamp + random suffix) - no slashes or dots allowed
 const RECEIPT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+
+// Magic-byte signatures for allowed types (content is untrusted).
+const SIGNATURES: Record<string, number[]> = {
+  '.pdf': [0x25, 0x50, 0x44, 0x46], // %PDF
+  '.jpg': [0xff, 0xd8, 0xff],
+  '.jpeg': [0xff, 0xd8, 0xff],
+  '.png': [0x89, 0x50, 0x4e, 0x47],
+};
+
+function storageRoot(): string {
+  return path.resolve(process.cwd(), process.env.STORAGE_PATH ?? './storage');
+}
+
+function hasValidSignature(ext: string, buf: Buffer): boolean {
+  const sig = SIGNATURES[ext];
+  if (!sig) return false;
+  if (buf.length < sig.length) return false;
+  return sig.every((byte, i) => buf[i] === byte);
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -30,17 +49,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'File too large (max 10MB)' }, { status: 400 });
     }
 
-    const filename = `receipts/${receiptId}${ext}`;
-    const blob = await put(filename, file, { access: 'public', allowOverwrite: true });
+    const buf = Buffer.from(await file.arrayBuffer());
+    if (!hasValidSignature(ext, buf)) {
+      return NextResponse.json({ error: 'File content does not match an allowed type' }, { status: 400 });
+    }
 
-    await d1Run(
-      'UPDATE supply_receipts SET receiptFile = ? WHERE id = ?',
-      [blob.url, receiptId]
-    );
+    const dir = path.join(storageRoot(), 'receipts');
+    fs.mkdirSync(dir, { recursive: true });
+    const filename = `${receiptId}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), buf, { mode: 0o600 });
 
-    return NextResponse.json({ filePath: blob.url });
+    const url = `/api/files/receipts/${filename}`;
+    await d1Run('UPDATE supply_receipts SET receiptFile = ? WHERE id = ?', [url, receiptId]);
+
+    return NextResponse.json({ filePath: url });
   } catch (error) {
-    console.error('Upload error:', error);
+    console.error('Upload error:', error instanceof Error ? error.message : 'unknown');
     return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
   }
 }

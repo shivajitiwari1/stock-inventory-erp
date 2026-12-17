@@ -112,20 +112,23 @@ export default function InventoryPage() {
     ];
     ws.columns = columns;
 
-    // Style header row
+    // Style header row (app theme: blue header, white text)
     const headerRow = ws.getRow(1);
-    headerRow.height = 22;
+    headerRow.height = 26;
     headerRow.eachCell(cell => {
-      cell.font = { bold: true, size: 12, color: { argb: 'FF1F2937' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1D5DB' } };
+      cell.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
       cell.border = {
-        top:    { style: 'thin', color: { argb: 'FF9CA3AF' } },
-        bottom: { style: 'medium', color: { argb: 'FF6B7280' } },
-        left:   { style: 'thin', color: { argb: 'FF9CA3AF' } },
-        right:  { style: 'thin', color: { argb: 'FF9CA3AF' } },
+        top:    { style: 'thin',   color: { argb: 'FF1D4ED8' } },
+        bottom: { style: 'medium', color: { argb: 'FF1E3A8A' } },
+        left:   { style: 'thin',   color: { argb: 'FF1D4ED8' } },
+        right:  { style: 'thin',   color: { argb: 'FF1D4ED8' } },
       };
     });
+    // Header stays visible while scrolling; column filters enabled.
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
 
     // Add data rows
     filtered.forEach((item, idx) => {

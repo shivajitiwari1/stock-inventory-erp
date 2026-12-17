@@ -1,22 +1,16 @@
 import { NextResponse } from 'next/server';
-import { d1Run } from '@/lib/d1';
 
-const MIGRATIONS = [
-  "ALTER TABLE products ADD COLUMN supplierId TEXT DEFAULT ''",
-  "ALTER TABLE products ADD COLUMN supplierName TEXT DEFAULT ''",
-  "ALTER TABLE stock_issues ADD COLUMN returnedQty INTEGER DEFAULT 0",
-  "ALTER TABLE stock_transfers ADD COLUMN productId TEXT DEFAULT ''",
-];
-
+/**
+ * Legacy web-exposed migration endpoint - removed from web access by design.
+ * Schema changes now run through the local CLI: `npm run db:migrate`.
+ */
 export async function POST() {
-  const results: { sql: string; status: string; error?: string }[] = [];
-  for (const sql of MIGRATIONS) {
-    try {
-      await d1Run(sql, []);
-      results.push({ sql, status: 'ok' });
-    } catch (e: any) {
-      results.push({ sql, status: 'skipped', error: e?.message });
-    }
-  }
-  return NextResponse.json({ results });
+  return NextResponse.json(
+    { error: 'Not found. Database migrations are CLI-only: npm run db:migrate' },
+    { status: 404 }
+  );
+}
+
+export async function GET() {
+  return NextResponse.json({ error: 'Not found' }, { status: 404 });
 }

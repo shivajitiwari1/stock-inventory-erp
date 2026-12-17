@@ -1,25 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { d1Query, d1Run } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 
-export async function GET(_request: NextRequest, context: any) {
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const rows = await d1Query<any>('SELECT * FROM warehouses WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const rows = await d1Query('SELECT * FROM warehouses WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (rows.length === 0) {
       return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 });
     }
     return NextResponse.json(rows[0]);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-export async function PUT(request: NextRequest, context: any) {
+export async function PUT(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
 
-    const existing = await d1Query<any>('SELECT * FROM warehouses WHERE id = ?', [id]);
+    const existing = await d1Query<Record<string, unknown>>('SELECT * FROM warehouses WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (existing.length === 0) {
       return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 });
     }
@@ -41,21 +48,24 @@ export async function PUT(request: NextRequest, context: any) {
     await d1Run(
       `UPDATE warehouses
        SET name = ?, location = ?, address = ?, manager = ?, capacity = ?, currentUsage = ?, status = ?, archivedAt = ?, updatedAt = ?
-       WHERE id = ?`,
-      [name, location, address, manager, capacity, currentUsage, status, archivedAt, now, id]
+       WHERE id = ? AND companyId = ?`,
+      [name, location, address, manager, capacity, currentUsage, status, archivedAt, now, id, user.companyId]
     );
 
-    const updated = await d1Query<any>('SELECT * FROM warehouses WHERE id = ?', [id]);
+    const updated = await d1Query('SELECT * FROM warehouses WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json(updated[0]);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to update warehouse' }, { status: 500 });
   }
 }
 
-export async function DELETE(_request: NextRequest, context: any) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const existing = await d1Query<any>('SELECT * FROM warehouses WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const existing = await d1Query('SELECT id FROM warehouses WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (existing.length === 0) {
       return NextResponse.json({ error: 'Warehouse not found' }, { status: 404 });
     }
@@ -64,13 +74,15 @@ export async function DELETE(_request: NextRequest, context: any) {
 
     // Soft-delete: archive the warehouse rather than hard-deleting it
     await d1Run(
-      `UPDATE warehouses SET status = ?, archivedAt = ?, updatedAt = ? WHERE id = ?`,
-      ['ARCHIVED', now, now, id]
+      `UPDATE warehouses SET status = ?, archivedAt = ?, updatedAt = ? WHERE id = ? AND companyId = ?`,
+      ['ARCHIVED', now, now, id, user.companyId]
     );
 
-    const archived = await d1Query<any>('SELECT * FROM warehouses WHERE id = ?', [id]);
+    const archived = await d1Query('SELECT * FROM warehouses WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json(archived[0]);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to archive warehouse' }, { status: 500 });
   }
 }

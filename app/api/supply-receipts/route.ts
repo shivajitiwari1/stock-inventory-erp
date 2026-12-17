@@ -1,92 +1,88 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { d1Query, d1Run } from '@/lib/d1';
+import { RowDataPacket } from 'mysql2/promise';
+import { d1Query, withTransaction } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
+import { postStockEvent } from '@/services/stockService';
 
-export async function GET() {
+interface ReceiptItem { productId?: string; quantity?: number | string; [key: string]: unknown }
+
+export async function GET(request: NextRequest) {
   try {
-    const rows = await d1Query('SELECT * FROM supply_receipts ORDER BY createdAt DESC');
-    const supplyReceipts = rows.map((r: any) => ({
+    const user = await getAuthUser(request);
+    const rows = await d1Query<{ items: string } & Record<string, unknown>>(
+      'SELECT * FROM supply_receipts WHERE companyId = ? ORDER BY createdAt DESC',
+      [user.companyId]
+    );
+    const supplyReceipts = rows.map((r) => ({
       ...r,
       items: JSON.parse(r.items || '[]'),
     }));
     return NextResponse.json(supplyReceipts);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
     const id = `${Date.now()}${Math.random().toString(36).slice(2)}`;
     const createdAt = new Date().toISOString();
+    const items: ReceiptItem[] = Array.isArray(body.items) ? body.items : [];
 
-    await d1Run(
-      `INSERT INTO supply_receipts
-        (id, supplierId, supplierName, warehouseId, warehouseName, dateTime, verifiedBy, totalAmount, gatePassNumber, items, receiptFile, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.supplierId,
-        body.supplierName,
-        body.warehouseId,
-        body.warehouseName,
-        body.dateTime,
-        body.verifiedBy,
-        Number(body.totalAmount),
-        body.gatePassNumber || '',
-        JSON.stringify(body.items || []),
-        '',
-        createdAt,
-      ]
-    );
-
-    const newReceipt = {
-      id,
-      supplierId: body.supplierId,
-      supplierName: body.supplierName,
-      warehouseId: body.warehouseId,
-      warehouseName: body.warehouseName,
-      dateTime: body.dateTime,
-      verifiedBy: body.verifiedBy,
-      totalAmount: Number(body.totalAmount),
-      gatePassNumber: body.gatePassNumber || '',
-      items: body.items || [],
-      receiptFile: '',
-      createdAt,
-    };
-
-    // For each received item: update inventory and log movement
-    const items: any[] = body.items || [];
-    for (const item of items) {
-      if (!item.productId || !body.warehouseId || !(Number(item.quantity) > 0)) continue;
-      const qty = Number(item.quantity);
-      const now2 = createdAt;
-
-      // Upsert inventory record
-      const [inv] = await d1Query('SELECT * FROM inventory WHERE productId = ? AND warehouseId = ?', [item.productId, body.warehouseId]);
-      if (inv) {
-        await d1Run(
-          'UPDATE inventory SET availableQuantity = availableQuantity + ?, totalQuantity = totalQuantity + ?, lastUpdated = ? WHERE productId = ? AND warehouseId = ?',
-          [qty, qty, now2, item.productId, body.warehouseId]
-        );
-      } else {
-        const invId = Date.now().toString() + Math.random().toString(36).slice(2);
-        await d1Run(
-          'INSERT INTO inventory (id, productId, warehouseId, availableQuantity, reservedQuantity, totalQuantity, damagedQuantity, lostQuantity, lastUpdated) VALUES (?, ?, ?, ?, 0, ?, 0, 0, ?)',
-          [invId, item.productId, body.warehouseId, qty, qty, now2]
-        );
+    const newReceipt = await withTransaction(async (conn) => {
+      const [supplier] = await conn.query<RowDataPacket[]>('SELECT id FROM suppliers WHERE id = ? AND companyId = ?', [body.supplierId, user.companyId]);
+      const [warehouse] = await conn.query<RowDataPacket[]>('SELECT id FROM warehouses WHERE id = ? AND companyId = ?', [body.warehouseId, user.companyId]);
+      if (!supplier.length || !warehouse.length) {
+        throw Object.assign(new Error('Unknown supplier or warehouse'), { status: 400 });
       }
 
-      // Log STOCK_IN movement
-      const movId = Date.now().toString() + Math.random().toString(36).slice(2);
-      await d1Run(
-        'INSERT INTO stock_movements (id, productId, warehouseId, type, quantity, reason, reference, performedBy, notes, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [movId, item.productId, body.warehouseId, 'STOCK_IN', qty, 'Supply Receipt', id, body.verifiedBy || null, body.supplierName || null, createdAt]
+      await conn.query(
+        `INSERT INTO supply_receipts
+          (id, companyId, supplierId, supplierName, warehouseId, warehouseName, dateTime, verifiedBy, totalAmount, gatePassNumber, items, receiptFile, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id, user.companyId, body.supplierId, body.supplierName, body.warehouseId, body.warehouseName,
+          body.dateTime, body.verifiedBy, Number(body.totalAmount) || 0, body.gatePassNumber || '',
+          JSON.stringify(items), '', createdAt,
+        ]
       );
-    }
+
+      for (let index = 0; index < items.length; index++) {
+        const item = items[index];
+        const qty = Number(item.quantity);
+        if (!item.productId || !(qty > 0)) continue;
+        await postStockEvent(conn, {
+          companyId: user.companyId,
+          productId: String(item.productId),
+          warehouseId: body.warehouseId,
+          bucket: 'AVAILABLE',
+          qtyDelta: qty,
+          sourceType: 'GRN',
+          sourceId: id,
+          sourceLineId: String(index),
+          actorId: user.id,
+          actorName: user.name,
+          idempotencyScope: `SR:${id}:${index}:IN`,
+        });
+      }
+
+      return {
+        id, supplierId: body.supplierId, supplierName: body.supplierName,
+        warehouseId: body.warehouseId, warehouseName: body.warehouseName,
+        dateTime: body.dateTime, verifiedBy: body.verifiedBy,
+        totalAmount: Number(body.totalAmount) || 0, gatePassNumber: body.gatePassNumber || '',
+        items, receiptFile: '', createdAt,
+      };
+    });
 
     return NextResponse.json(newReceipt, { status: 201 });
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to create supply receipt' }, { status: 500 });
   }
 }

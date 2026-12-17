@@ -1,102 +1,118 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { d1Query, d1Run } from '@/lib/d1';
+import { RowDataPacket, PoolConnection } from 'mysql2/promise';
+import { d1Query, withTransaction } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
+import { postStockEvent } from '@/services/stockService';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const transfers = await d1Query('SELECT * FROM stock_transfers ORDER BY date DESC');
+    const user = await getAuthUser(request);
+    const transfers = await d1Query('SELECT * FROM stock_transfers WHERE companyId = ? ORDER BY date DESC', [user.companyId]);
     return NextResponse.json(transfers);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-/** Resolve productId by name if not already known */
-async function resolveProductId(productId: string, productName: string): Promise<string> {
+/** Resolve productId by name if not already known (company-scoped). */
+async function resolveProductId(companyId: string, productId: string, productName: string): Promise<string> {
   if (productId) return productId;
   if (!productName) return '';
-  const [prod] = await d1Query('SELECT id FROM products WHERE name = ? LIMIT 1', [productName]);
+  const [prod] = await d1Query<{ id: string }>('SELECT id FROM products WHERE name = ? AND companyId = ? LIMIT 1', [productName, companyId]);
   return prod?.id ?? '';
 }
 
-/** Apply or reverse inventory for a completed transfer */
+/**
+ * Apply or reverse a completed transfer through the central stock engine.
+ * Must run inside a transaction on a checked-out connection.
+ */
 export async function applyInventory(
-  productId: string,
-  fromWhId: string,
-  toWhId: string,
-  qty: number,
-  direction: 1 | -1,   // 1 = apply (COMPLETED), -1 = reverse
-  ref: string,
-  now: string
-) {
-  if (!productId || !fromWhId || !toWhId || qty <= 0) return;
+  conn: PoolConnection,
+  opts: {
+    companyId: string;
+    actorId?: string | null;
+    actorName?: string | null;
+    productId: string;
+    fromWhId: string;
+    toWhId: string;
+    qty: number;
+    direction: 1 | -1; // 1 = apply (COMPLETED), -1 = reverse
+    ref: string;
+    nonce?: string;
+  }
+): Promise<void> {
+  const { companyId, productId, fromWhId, toWhId, qty, direction, ref } = opts;
+  if (!productId || !fromWhId || !toWhId || fromWhId === toWhId || !(qty > 0)) return;
 
-  const movId = () => Date.now().toString() + Math.random().toString(36).slice(2);
+  const common = {
+    companyId,
+    productId,
+    sourceId: ref,
+    actorId: opts.actorId ?? null,
+    actorName: opts.actorName ?? null,
+  };
+  const n = opts.nonce ?? '1';
 
   if (direction === 1) {
-    // Deduct from source
-    await d1Run(
-      `UPDATE inventory SET availableQuantity = GREATEST(0, availableQuantity - ?), totalQuantity = GREATEST(0, totalQuantity - ?), lastUpdated = ? WHERE productId = ? AND warehouseId = ?`,
-      [qty, qty, now, productId, fromWhId]
-    );
-    // Add to destination (upsert)
-    const [inv] = await d1Query('SELECT id FROM inventory WHERE productId = ? AND warehouseId = ?', [productId, toWhId]);
-    if (inv) {
-      await d1Run(
-        `UPDATE inventory SET availableQuantity = availableQuantity + ?, totalQuantity = totalQuantity + ?, lastUpdated = ? WHERE productId = ? AND warehouseId = ?`,
-        [qty, qty, now, productId, toWhId]
-      );
-    } else {
-      const invId = movId();
-      await d1Run(
-        `INSERT INTO inventory (id, productId, warehouseId, totalQuantity, availableQuantity, reservedQuantity, damagedQuantity, lostQuantity, lastUpdated) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?)`,
-        [invId, productId, toWhId, qty, qty, now]
-      );
-    }
-    // Log movements
-    await d1Run(
-      `INSERT INTO stock_movements (id, productId, warehouseId, type, quantity, reason, reference, performedBy, notes, createdAt) VALUES (?, ?, ?, 'STOCK_OUT', ?, 'Stock Transfer', ?, null, ?, ?)`,
-      [movId(), productId, fromWhId, qty, ref, `Transfer to ${toWhId}`, now]
-    );
-    await d1Run(
-      `INSERT INTO stock_movements (id, productId, warehouseId, type, quantity, reason, reference, performedBy, notes, createdAt) VALUES (?, ?, ?, 'STOCK_IN', ?, 'Stock Transfer', ?, null, ?, ?)`,
-      [movId(), productId, toWhId, qty, ref, `Transfer from ${fromWhId}`, now]
-    );
+    await postStockEvent(conn, { ...common, warehouseId: fromWhId, bucket: 'AVAILABLE', qtyDelta: -qty, sourceType: 'STN-OUT', idempotencyScope: `STN:${ref}:OUT:${n}` });
+    await postStockEvent(conn, { ...common, warehouseId: toWhId, bucket: 'AVAILABLE', qtyDelta: qty, sourceType: 'STN-IN', idempotencyScope: `STN:${ref}:IN:${n}` });
   } else {
-    // Reverse: restore source, remove from destination
-    await d1Run(
-      `UPDATE inventory SET availableQuantity = availableQuantity + ?, totalQuantity = totalQuantity + ?, lastUpdated = ? WHERE productId = ? AND warehouseId = ?`,
-      [qty, qty, now, productId, fromWhId]
-    );
-    await d1Run(
-      `UPDATE inventory SET availableQuantity = GREATEST(0, availableQuantity - ?), totalQuantity = GREATEST(0, totalQuantity - ?), lastUpdated = ? WHERE productId = ? AND warehouseId = ?`,
-      [qty, qty, now, productId, toWhId]
-    );
+    await postStockEvent(conn, { ...common, warehouseId: toWhId, bucket: 'AVAILABLE', qtyDelta: -qty, sourceType: 'STN-REV-OUT', idempotencyScope: `STN:${ref}:REV-OUT:${n}` });
+    await postStockEvent(conn, { ...common, warehouseId: fromWhId, bucket: 'AVAILABLE', qtyDelta: qty, sourceType: 'STN-REV-IN', idempotencyScope: `STN:${ref}:REV-IN:${n}` });
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
     const id = `${Date.now()}${Math.random().toString(36).slice(2)}`;
     const date = new Date().toISOString();
     const status = body.status ?? 'PENDING';
     const qty = Number(body.quantity ?? 0);
 
-    const productId = await resolveProductId(body.productId ?? '', body.productName ?? '');
-
-    await d1Run(
-      `INSERT INTO stock_transfers (id, fromWarehouseId, toWarehouseId, productName, productId, quantity, status, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, body.fromWarehouseId ?? null, body.toWarehouseId ?? null, body.productName ?? null, productId, qty, status, date]
-    );
-
-    // Apply inventory immediately if created as COMPLETED
-    if (status === 'COMPLETED' && productId) {
-      await applyInventory(productId, body.fromWarehouseId, body.toWarehouseId, qty, 1, id, date);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return NextResponse.json({ error: 'quantity must be positive' }, { status: 400 });
+    }
+    if (!body.fromWarehouseId || !body.toWarehouseId) {
+      return NextResponse.json({ error: 'fromWarehouseId and toWarehouseId are required' }, { status: 400 });
     }
 
-    const [newTransfer] = await d1Query('SELECT * FROM stock_transfers WHERE id = ?', [id]);
-    return NextResponse.json(newTransfer, { status: 201 });
+    const created = await withTransaction(async (conn) => {
+      const [warehouses] = await conn.query<RowDataPacket[]>(
+        'SELECT id FROM warehouses WHERE id IN (?, ?) AND companyId = ?',
+        [body.fromWarehouseId, body.toWarehouseId, user.companyId]
+      );
+      if (warehouses.length !== 2) {
+        throw Object.assign(new Error('Unknown source or destination warehouse'), { status: 400 });
+      }
+
+      const productId = await resolveProductId(user.companyId, body.productId ?? '', body.productName ?? '');
+
+      await conn.query(
+        `INSERT INTO stock_transfers (id, companyId, fromWarehouseId, toWarehouseId, productName, productId, quantity, status, date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, user.companyId, body.fromWarehouseId, body.toWarehouseId, body.productName ?? null, productId, qty, status, date]
+      );
+
+      if (status === 'COMPLETED' && productId) {
+        await applyInventory(conn, {
+          companyId: user.companyId, actorId: user.id, actorName: user.name,
+          productId, fromWhId: body.fromWarehouseId, toWhId: body.toWarehouseId,
+          qty, direction: 1, ref: id,
+        });
+      }
+
+      const [row] = await conn.query<RowDataPacket[]>('SELECT * FROM stock_transfers WHERE id = ?', [id]);
+      return row[0];
+    });
+
+    return NextResponse.json(created, { status: 201 });
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to create transfer' }, { status: 500 });
   }
 }

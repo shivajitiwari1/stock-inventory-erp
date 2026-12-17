@@ -379,7 +379,7 @@ function EditNotificationModal({ notification, onClose, onSaved }: {
 
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Message *</label>
-            <textarea value={form.message} onChange={e => setForm({ ...form, message: e.target.value })}
+            <textarea value={form.message ?? ''} onChange={e => setForm({ ...form, message: e.target.value })}
               required rows={3} className={inputCls} />
           </div>
 
@@ -500,7 +500,7 @@ function SendModal({ users, currentUser, onClose, onSend }: {
 
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Message *</label>
-            <textarea value={form.message} onChange={e => setForm({ ...form, message: e.target.value })}
+            <textarea value={form.message ?? ''} onChange={e => setForm({ ...form, message: e.target.value })}
               required rows={3} className={inputCls} placeholder="Write your notification message here..." />
           </div>
 

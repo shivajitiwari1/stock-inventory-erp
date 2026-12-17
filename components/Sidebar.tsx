@@ -8,6 +8,7 @@ import {
   FiUsers, FiActivity, FiBarChart, FiAlertCircle,
   FiLogOut, FiLogIn, FiSun, FiMoon, FiRepeat,
   FiFileText, FiArrowUpRight, FiBriefcase, FiBell, FiKey,
+  FiSearch, FiCheckCircle, FiHash, FiLayers,
 } from 'react-icons/fi';
 import { useAuth } from './AuthContext';
 import { useTheme } from './ThemeContext';
@@ -24,7 +25,7 @@ interface NavItemProps {
   showLabel: boolean;
   isMobile: boolean;
   close: () => void;
-  user: any;
+  user: { id: string } | null;
   canView: (page: string) => boolean;
   onBeforeNavigate: () => void;
 }
@@ -58,6 +59,7 @@ const NavItem = React.memo(function NavItem({
 
 export const Sidebar: React.FC = () => {
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [menuSearch, setMenuSearch] = useState('');
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [cpCurrentPassword, setCpCurrentPassword] = useState('');
   const [cpNewPassword, setCpNewPassword] = useState('');
@@ -66,7 +68,7 @@ export const Sidebar: React.FC = () => {
   const [cpSuccess, setCpSuccess] = useState('');
   const [cpLoading, setCpLoading] = useState(false);
   const pathname = usePathname();
-  const { user, logout, hasPermission, canView } = useAuth();
+  const { user, logout, canView } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { isOpen, isMobile, toggle, close } = useSidebar();
   const navRef = useRef<HTMLElement>(null);
@@ -86,22 +88,40 @@ export const Sidebar: React.FC = () => {
   }, [pathname]);
 
   const menuItems = [
-    { href: '/',                  label: 'Dashboard',       icon: FiHome,         roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'] },
-    { href: '/products',          label: 'Products',        icon: FiPackage,      roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'] },
-    { href: '/inventory',         label: 'Inventory',       icon: FiBox,          roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'] },
-    { href: '/stock-management',  label: 'Stock Management',icon: FiTrendingUp,   roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'] },
-    { href: '/stock-transfers',   label: 'Stock Transfer',  icon: FiRepeat,       roles: ['ADMIN', 'INVENTORY_MANAGER'] },
-    { href: '/alerts',            label: 'Low Stock Alerts',icon: FiAlertCircle,  roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'] },
-    { href: '/reports',           label: 'Reports',         icon: FiBarChart,     roles: ['ADMIN', 'INVENTORY_MANAGER'] },
-    { href: '/suppliers',         label: 'Suppliers',       icon: FiUsers,        roles: ['ADMIN', 'INVENTORY_MANAGER'] },
-    { href: '/supply-receipts',   label: 'Supply Receipts', icon: FiFileText,     roles: ['ADMIN', 'INVENTORY_MANAGER'] },
-    { href: '/stock-issues',      label: 'Stock Issues',    icon: FiArrowUpRight, roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'] },
-    { href: '/contractors',       label: 'Contractors',     icon: FiBriefcase,    roles: ['ADMIN', 'INVENTORY_MANAGER'] },
-    { href: '/warehouses',        label: 'Warehouses',      icon: FiBox,          roles: ['ADMIN', 'INVENTORY_MANAGER'] },
-    { href: '/users',             label: 'User Management', icon: FiUsers,        roles: ['ADMIN'] },
-    { href: '/notifications',     label: 'Notifications',   icon: FiBell,         roles: ['ADMIN'] },
-    { href: '/audit-logs',        label: 'Audit & Logs',    icon: FiActivity,     roles: ['ADMIN'] },
+    { href: '/',                  label: 'Dashboard',       icon: FiHome,         roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['home', 'overview', 'stats'] },
+    { href: '/products',          label: 'Products',        icon: FiPackage,      roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['item', 'sku', 'catalog'] },
+    { href: '/inventory',         label: 'Inventory',       icon: FiBox,          roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['stock', 'quantity'] },
+    { href: '/stock-management',  label: 'Stock Management',icon: FiTrendingUp,   roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['stock', 'adjust', 'movement'] },
+    { href: '/stock-transfers',   label: 'Stock Transfer',  icon: FiRepeat,       roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['transfer', 'warehouse'] },
+    { href: '/alerts',            label: 'Low Stock Alerts',icon: FiAlertCircle,  roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['alert', 'low stock', 'warning'] },
+    { href: '/reports',           label: 'Reports',         icon: FiBarChart,     roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['analytics', 'export', 'chart'] },
+    { href: '/suppliers',         label: 'Suppliers',       icon: FiUsers,        roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['customer', 'vendor'] },
+    { href: '/supply-receipts',   label: 'Supply Receipts', icon: FiFileText,     roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['receipt', 'purchase', 'invoice'] },
+    { href: '/dmr',              label: 'DMR Register',    icon: FiFileText,     roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['dmr', 'material receipt', 'historical', 'register'] },
+    { href: '/dmr/reconciliation', label: 'DMR Reconciliation', icon: FiActivity, roles: ['ADMIN'], keywords: ['dmr', 'import', 'exceptions', 'reconcile'] },
+    { href: '/mreq',             label: 'Material Requisitions', icon: FiFileText, roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['mreq', 'requisition', 'material request'] },
+    { href: '/pr',               label: 'Purchase Requisitions', icon: FiFileText, roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['pr', 'purchase requisition', 'procurement'] },
+    { href: '/po',               label: 'Purchase Orders', icon: FiFileText,     roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['po', 'purchase', 'order', 'supplier'] },
+    { href: '/grn',              label: 'Goods Receipts',  icon: FiPackage,      roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['grn', 'goods receipt', 'inward', 'inspection'] },
+    { href: '/gate-entry',       label: 'Gate Entry',      icon: FiLogIn,        roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['gate', 'vehicle', 'security', 'entry', 'challan'] },
+    { href: '/approvals',        label: 'Approvals',       icon: FiCheckCircle,  roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['approval', 'pending', 'maker', 'checker', 'workflow'] },
+    { href: '/admin/sequences',  label: 'Document Numbering', icon: FiHash,      roles: ['ADMIN'], keywords: ['sequence', 'numbering', 'prefix', 'settings'] },
+    { href: '/admin/masters',    label: 'Master Data',     icon: FiLayers,       roles: ['ADMIN'], keywords: ['categories', 'uom', 'units', 'masters'] },
+    { href: '/stock-issues',      label: 'Stock Issues',    icon: FiArrowUpRight, roles: ['ADMIN', 'INVENTORY_MANAGER', 'STAFF'], keywords: ['issue', 'returned'] },
+    { href: '/contractors',       label: 'Contractors',     icon: FiBriefcase,    roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['customer', 'client'] },
+    { href: '/warehouses',        label: 'Warehouses',      icon: FiBox,          roles: ['ADMIN', 'INVENTORY_MANAGER'], keywords: ['store', 'location'] },
+    { href: '/users',             label: 'User Management', icon: FiUsers,        roles: ['ADMIN'], keywords: ['user', 'account', 'role', 'permission'] },
+    { href: '/notifications',     label: 'Notifications',   icon: FiBell,         roles: ['ADMIN'], keywords: ['alerts', 'messages'] },
+    { href: '/audit-logs',        label: 'Audit & Logs',    icon: FiActivity,     roles: ['ADMIN'], keywords: ['history', 'activity', 'log'] },
   ];
+
+  const searchTerm = menuSearch.trim().toLowerCase();
+  const filteredMenuItems = searchTerm
+    ? menuItems.filter(item =>
+        [item.label, item.href, ...(item.keywords ?? [])]
+          .some(text => text.toLowerCase().includes(searchTerm))
+      )
+    : menuItems;
 
   const showLabel = !isMobile && isOpen || isMobile;
 
@@ -113,8 +133,8 @@ export const Sidebar: React.FC = () => {
     e.preventDefault();
     setCpError('');
     setCpSuccess('');
-    if (cpNewPassword.length < 6) {
-      setCpError('New password must be at least 6 characters.');
+    if (cpNewPassword.length < 8) {
+      setCpError('New password must be at least 8 characters.');
       return;
     }
     if (cpNewPassword !== cpConfirm) {
@@ -181,9 +201,34 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
 
+        {/* Menu search */}
+        {showLabel && (
+          <div className="px-4 pt-3 pb-1 shrink-0">
+            <div className="relative">
+              <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-slate-500 pointer-events-none" />
+              <input
+                type="text"
+                value={menuSearch}
+                onChange={(e) => setMenuSearch(e.target.value)}
+                placeholder="Search menu..."
+                className="w-full pl-9 pr-8 py-2 text-sm rounded-lg border border-gray-300 dark:border-slate-600 bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-slate-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+              />
+              {menuSearch && (
+                <button
+                  onClick={() => setMenuSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-slate-200"
+                  aria-label="Clear search"
+                >
+                  <FiX className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Navigation */}
-        <nav ref={navRef} className="p-4 space-y-1 flex-1 min-h-0 overflow-y-auto">
-          {menuItems.map((item) => (
+        <nav ref={navRef} className="p-4 pt-2 space-y-1 flex-1 min-h-0 overflow-y-auto">
+          {filteredMenuItems.map((item) => (
             <NavItem
               key={item.href}
               href={item.href}
@@ -197,6 +242,11 @@ export const Sidebar: React.FC = () => {
               onBeforeNavigate={handleBeforeNavigate}
             />
           ))}
+          {showLabel && searchTerm && filteredMenuItems.length === 0 && (
+            <p className="px-2 py-6 text-center text-xs text-gray-400 dark:text-slate-500">
+              No menu item found for “{menuSearch}”
+            </p>
+          )}
         </nav>
 
         {/* Bottom section */}
@@ -292,9 +342,9 @@ export const Sidebar: React.FC = () => {
                   value={cpNewPassword}
                   onChange={e => setCpNewPassword(e.target.value)}
                   required
-                  minLength={6}
+                  minLength={8}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Min. 6 characters"
+                  placeholder="Min. 8 characters"
                 />
               </div>
               <div>

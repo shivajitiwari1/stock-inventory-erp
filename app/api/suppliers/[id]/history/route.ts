@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { d1Query } from '@/lib/d1'
+import { getAuthUser } from '@/lib/rbac'
 
 interface HistoryEvent {
   type: 'CREATED' | 'EDITED' | 'DELETED' | 'SUPPLY_RECEIVED'
@@ -10,31 +11,34 @@ interface HistoryEvent {
   timestamp: string
 }
 
-export async function GET(_req: NextRequest, context: any) {
+type RouteContext = { params: Promise<{ id: string }> }
+
+export async function GET(req: NextRequest, context: RouteContext) {
   const { id } = await context.params
   try {
-    const [supplier] = await d1Query(
-      'SELECT id, name, createdAt FROM suppliers WHERE id = ?',
-      [id]
+    const user = await getAuthUser(req)
+    const [supplier] = await d1Query<{ id: string; name: string; createdAt: string }>(
+      'SELECT id, name, createdAt FROM suppliers WHERE id = ? AND companyId = ?',
+      [id, user.companyId]
     )
     if (!supplier) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
 
-    const auditRows = await d1Query(
+    const auditRows = await d1Query<{ action: string; userName: string | null; changes: string | null; timestamp: string }>(
       `SELECT action, userName, changes, timestamp
        FROM audit_logs
-       WHERE entityType = 'supplier' AND entityId = ?
+       WHERE entityType = 'supplier' AND entityId = ? AND companyId = ?
        ORDER BY timestamp DESC`,
-      [id]
+      [id, user.companyId]
     )
 
-    const receiptRows = await d1Query(
+    const receiptRows = await d1Query<{ id: string; gatePassNumber: string | null; totalAmount: number | null; verifiedBy: string | null; createdAt: string }>(
       `SELECT id, gatePassNumber, totalAmount, verifiedBy, createdAt
        FROM supply_receipts
-       WHERE supplierId = ?
+       WHERE supplierId = ? AND companyId = ?
        ORDER BY createdAt DESC`,
-      [id]
+      [id, user.companyId]
     )
 
     const events: HistoryEvent[] = []
@@ -73,7 +77,9 @@ export async function GET(_req: NextRequest, context: any) {
     events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     return NextResponse.json(events)
   } catch (err) {
-    console.error('[supplier history]', err)
+    const status = (err as { status?: number })?.status
+    if (status) return NextResponse.json({ error: (err as Error).message }, { status })
+    console.error('[supplier history]', err instanceof Error ? err.message : 'unknown')
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

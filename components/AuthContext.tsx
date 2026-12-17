@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
 export type UserRole = string; // supports dynamic roles; 'ADMIN' always has full access
-export type UserAction = 'add' | 'edit' | 'delete' | 'archive';
+export type UserAction = 'add' | 'edit' | 'delete' | 'archive' | 'approve' | 'reject' | 'post' | 'submit' | 'export' | 'import';
 
 export interface PagePermission {
   view: boolean;
@@ -11,6 +11,7 @@ export interface PagePermission {
   edit?: boolean;
   delete?: boolean;
   archive?: boolean;
+  [action: string]: boolean | undefined;
 }
 
 export interface UserPermissions {

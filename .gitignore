@@ -47,6 +47,13 @@ next-env.d.ts
 .playwright-mcp/
 simulation-videos/
 
+# Local runtime data (never commit)
+/storage/
+/backups/
+/docs/private/
+/data/
+/tmp/
+
 # Claude / AI tool dirs
 .claude/
 .superpowers/

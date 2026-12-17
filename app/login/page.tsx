@@ -121,6 +121,19 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+
+      {/* Bottom-left credit */}
+      <p className="absolute bottom-4 left-6 select-none">
+        <span className="credit-glow relative inline-flex items-center gap-2 overflow-hidden rounded-full border border-emerald-400/30 bg-emerald-950/50 px-4 py-2 text-sm backdrop-blur-sm">
+          <span className="credit-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2" />
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+          </span>
+          <span className="text-slate-300">Product of</span>
+          <span className="font-semibold text-emerald-300">Medhavya</span>
+        </span>
+      </p>
     </div>
   );
 }

@@ -1,117 +1,145 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { d1Query, d1Run } from '@/lib/d1';
+import { RowDataPacket } from 'mysql2/promise';
+import { withTransaction } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
+import { postStockEvent } from '@/services/stockService';
 
-export async function GET(_request: NextRequest, context: any) {
+type RouteContext = { params: Promise<{ id: string }> };
+interface ReceiptItem { productId?: string; quantity?: number | string; [key: string]: unknown }
+
+function errorResponse(error: unknown) {
+  const status = (error as { status?: number })?.status;
+  if (status) return NextResponse.json({ error: (error as Error).message }, { status });
+  return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+}
+
+export async function GET(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const rows = await d1Query('SELECT * FROM supply_receipts WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const rows = await withTransaction((conn) =>
+      conn.query<RowDataPacket[]>('SELECT * FROM supply_receipts WHERE id = ? AND companyId = ?', [id, user.companyId]).then(([r]) => r)
+    );
     if (rows.length === 0) return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
     const receipt = { ...rows[0], items: JSON.parse(rows[0].items || '[]') };
     return NextResponse.json(receipt);
   } catch (error) {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return errorResponse(error);
   }
 }
 
-export async function PUT(request: NextRequest, context: any) {
+export async function PUT(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
 
-    const existing = await d1Query('SELECT * FROM supply_receipts WHERE id = ?', [id]);
-    if (existing.length === 0) return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
+    const updated = await withTransaction(async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>('SELECT * FROM supply_receipts WHERE id = ? AND companyId = ? FOR UPDATE', [id, user.companyId]);
+      const existing = rows[0];
+      if (!existing) throw Object.assign(new Error('Receipt not found'), { status: 404 });
 
-    const receiptFile = body.receiptFile ?? existing[0].receiptFile ?? '';
-    const dateTime = (body.dateTime || '').replace(/T(\d{2}:\d{2})$/, 'T$1:00');
-    const oldWarehouseId: string = existing[0].warehouseId;
-    const oldItems: any[] = JSON.parse(existing[0].items || '[]');
-    const newItems: any[] = body.items || [];
-    const newWarehouseId: string = body.warehouseId || oldWarehouseId;
-    const now = new Date().toISOString();
+      const receiptFile = body.receiptFile ?? existing.receiptFile ?? '';
+      const dateTime = (body.dateTime || '').replace(/T(\d{2}:\d{2})$/, 'T$1:00') || existing.dateTime;
+      const oldWarehouseId: string = existing.warehouseId;
+      const oldItems: ReceiptItem[] = JSON.parse(existing.items || '[]');
+      const newItems: ReceiptItem[] = Array.isArray(body.items) ? body.items : [];
+      const newWarehouseId: string = body.warehouseId || oldWarehouseId;
+      const now = new Date().toISOString();
 
-    // Reverse old inventory contributions
-    for (const item of oldItems) {
-      if (!item.productId || !oldWarehouseId || !(Number(item.quantity) > 0)) continue;
-      const qty = Number(item.quantity);
-      await d1Run(
-        'UPDATE inventory SET availableQuantity = GREATEST(0, availableQuantity - ?), totalQuantity = GREATEST(0, totalQuantity - ?), lastUpdated = ? WHERE productId = ? AND warehouseId = ?',
-        [qty, qty, now, item.productId, oldWarehouseId]
-      );
-    }
+      const [warehouse] = await conn.query<RowDataPacket[]>('SELECT id FROM warehouses WHERE id = ? AND companyId = ?', [newWarehouseId, user.companyId]);
+      if (!warehouse.length) throw Object.assign(new Error('Unknown warehouse'), { status: 400 });
 
-    // Apply new inventory contributions
-    for (const item of newItems) {
-      if (!item.productId || !newWarehouseId || !(Number(item.quantity) > 0)) continue;
-      const qty = Number(item.quantity);
-      const [inv] = await d1Query('SELECT id FROM inventory WHERE productId = ? AND warehouseId = ?', [item.productId, newWarehouseId]);
-      if (inv) {
-        await d1Run(
-          'UPDATE inventory SET availableQuantity = availableQuantity + ?, totalQuantity = totalQuantity + ?, lastUpdated = ? WHERE productId = ? AND warehouseId = ?',
-          [qty, qty, now, item.productId, newWarehouseId]
-        );
-      } else {
-        const invId = Date.now().toString() + Math.random().toString(36).slice(2);
-        await d1Run(
-          'INSERT INTO inventory (id, productId, warehouseId, availableQuantity, reservedQuantity, totalQuantity, damagedQuantity, lostQuantity, lastUpdated) VALUES (?, ?, ?, ?, 0, ?, 0, 0, ?)',
-          [invId, item.productId, newWarehouseId, qty, qty, now]
-        );
+      // Reverse old contributions through the engine (atomic, no silent clamp).
+      for (let index = 0; index < oldItems.length; index++) {
+        const item = oldItems[index];
+        const qty = Number(item.quantity);
+        if (!item.productId || !(qty > 0)) continue;
+        await postStockEvent(conn, {
+          companyId: user.companyId, productId: String(item.productId), warehouseId: oldWarehouseId,
+          bucket: 'AVAILABLE', qtyDelta: -qty,
+          sourceType: 'GRN-REV', sourceId: id, sourceLineId: String(index),
+          actorId: user.id, actorName: user.name,
+          idempotencyScope: `SR:${id}:${index}:REV:${now}`,
+        });
       }
-    }
 
-    await d1Run(
-      `UPDATE supply_receipts SET
-        supplierId = ?, supplierName = ?, warehouseId = ?, warehouseName = ?,
-        dateTime = ?, verifiedBy = ?, totalAmount = ?, gatePassNumber = ?,
-        items = ?, receiptFile = ?
-       WHERE id = ?`,
-      [
-        body.supplierId || existing[0].supplierId,
-        body.supplierName || existing[0].supplierName,
-        newWarehouseId,
-        body.warehouseName || existing[0].warehouseName,
-        dateTime || existing[0].dateTime,
-        body.verifiedBy ?? existing[0].verifiedBy ?? '',
-        Number(body.totalAmount) || 0,
-        body.gatePassNumber ?? existing[0].gatePassNumber ?? '',
-        JSON.stringify(newItems),
-        receiptFile,
-        id,
-      ]
-    );
+      await conn.query(
+        `UPDATE supply_receipts SET
+          supplierId = ?, supplierName = ?, warehouseId = ?, warehouseName = ?,
+          dateTime = ?, verifiedBy = ?, totalAmount = ?, gatePassNumber = ?,
+          items = ?, receiptFile = ?
+         WHERE id = ? AND companyId = ?`,
+        [
+          body.supplierId || existing.supplierId,
+          body.supplierName || existing.supplierName,
+          newWarehouseId,
+          body.warehouseName || existing.warehouseName,
+          dateTime,
+          body.verifiedBy ?? existing.verifiedBy ?? '',
+          Number(body.totalAmount) || 0,
+          body.gatePassNumber ?? existing.gatePassNumber ?? '',
+          JSON.stringify(newItems),
+          receiptFile,
+          id,
+          user.companyId,
+        ]
+      );
 
-    const updated = {
-      ...existing[0],
-      supplierId: body.supplierId,
-      supplierName: body.supplierName,
-      warehouseId: newWarehouseId,
-      warehouseName: body.warehouseName,
-      dateTime,
-      verifiedBy: body.verifiedBy,
-      totalAmount: Number(body.totalAmount),
-      gatePassNumber: body.gatePassNumber || '',
-      items: newItems,
-      receiptFile,
-    };
+      // Apply new contributions through the engine.
+      for (let index = 0; index < newItems.length; index++) {
+        const item = newItems[index];
+        const qty = Number(item.quantity);
+        if (!item.productId || !(qty > 0)) continue;
+        await postStockEvent(conn, {
+          companyId: user.companyId, productId: String(item.productId), warehouseId: newWarehouseId,
+          bucket: 'AVAILABLE', qtyDelta: qty,
+          sourceType: 'GRN', sourceId: id, sourceLineId: String(index),
+          actorId: user.id, actorName: user.name,
+          idempotencyScope: `SR:${id}:${index}:ADD:${now}`,
+        });
+      }
+
+      const [after] = await conn.query<RowDataPacket[]>('SELECT * FROM supply_receipts WHERE id = ? AND companyId = ?', [id, user.companyId]);
+      return { ...after[0], items: JSON.parse(after[0].items || '[]') };
+    });
 
     return NextResponse.json(updated);
-  } catch (error: any) {
-    console.error('PUT supply-receipts error:', error?.message, error);
-    return NextResponse.json(
-      { error: 'Failed to update receipt', detail: error?.message || String(error) },
-      { status: 500 }
-    );
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
-export async function DELETE(_request: NextRequest, context: any) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const existing = await d1Query('SELECT id FROM supply_receipts WHERE id = ?', [id]);
-    if (existing.length === 0) return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
+    const user = await getAuthUser(request);
 
-    await d1Run('DELETE FROM supply_receipts WHERE id = ?', [id]);
+    await withTransaction(async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>('SELECT * FROM supply_receipts WHERE id = ? AND companyId = ? FOR UPDATE', [id, user.companyId]);
+      const existing = rows[0];
+      if (!existing) throw Object.assign(new Error('Receipt not found'), { status: 404 });
+
+      const items: ReceiptItem[] = JSON.parse(existing.items || '[]');
+      const now = Date.now();
+      for (let index = 0; index < items.length; index++) {
+        const item = items[index];
+        const qty = Number(item.quantity);
+        if (!item.productId || !(qty > 0)) continue;
+        await postStockEvent(conn, {
+          companyId: user.companyId, productId: String(item.productId), warehouseId: existing.warehouseId,
+          bucket: 'AVAILABLE', qtyDelta: -qty,
+          sourceType: 'GRN-REV', sourceId: id, sourceLineId: String(index),
+          actorId: user.id, actorName: user.name,
+          idempotencyScope: `SR:${id}:${index}:DEL:${now}`,
+        });
+      }
+
+      await conn.query('DELETE FROM supply_receipts WHERE id = ? AND companyId = ?', [id, user.companyId]);
+    });
+
     return NextResponse.json({ message: 'Receipt deleted successfully' });
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to delete receipt' }, { status: 500 });
+    return errorResponse(error);
   }
 }

@@ -1,32 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { d1Query, d1Run } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 import { writeAuditLog, diffFields, getAuditUser, getClientIp } from '@/lib/auditLog';
 
-export async function GET(_request: NextRequest, context: any) {
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const [supplier] = await d1Query('SELECT * FROM suppliers WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const [supplier] = await d1Query('SELECT * FROM suppliers WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!supplier) {
       return NextResponse.json({ error: 'Supplier not found' }, { status: 404 });
     }
     return NextResponse.json(supplier);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-export async function PUT(request: NextRequest, context: any) {
+export async function PUT(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
 
-    const [existing] = await d1Query('SELECT * FROM suppliers WHERE id = ?', [id]);
+    const [existing] = await d1Query<Record<string, unknown>>('SELECT * FROM suppliers WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!existing) {
       return NextResponse.json({ error: 'Supplier not found' }, { status: 404 });
     }
 
     await d1Run(
-      `UPDATE suppliers SET name = ?, email = ?, phone = ?, address = ?, city = ?, country = ?, status = ? WHERE id = ?`,
+      `UPDATE suppliers SET name = ?, email = ?, phone = ?, address = ?, city = ?, country = ?, status = ? WHERE id = ? AND companyId = ?`,
       [
         body.name ?? existing.name,
         body.email ?? existing.email,
@@ -36,6 +43,7 @@ export async function PUT(request: NextRequest, context: any) {
         body.country ?? existing.country,
         body.status ?? existing.status,
         id,
+        user.companyId,
       ]
     );
 
@@ -45,27 +53,32 @@ export async function PUT(request: NextRequest, context: any) {
       const ipAddress = getClientIp(request);
       await writeAuditLog({ action: 'UPDATE', entityType: 'supplier', entityId: id, changes, userId, userName, ipAddress });
     }
-    const [updated] = await d1Query('SELECT * FROM suppliers WHERE id = ?', [id]);
+    const [updated] = await d1Query('SELECT * FROM suppliers WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json(updated);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to update supplier' }, { status: 500 });
   }
 }
 
-export async function DELETE(request: NextRequest, context: any) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const [existing] = await d1Query('SELECT * FROM suppliers WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const [existing] = await d1Query<Record<string, unknown>>('SELECT * FROM suppliers WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!existing) {
       return NextResponse.json({ error: 'Supplier not found' }, { status: 404 });
     }
 
     const { userId, userName } = await getAuditUser(request);
     const ipAddress = getClientIp(request);
-    await d1Run('DELETE FROM suppliers WHERE id = ?', [id]);
-    await writeAuditLog({ action: 'DELETE', entityType: 'supplier', entityId: id, details: existing.name, userId, userName, ipAddress });
+    await d1Run('DELETE FROM suppliers WHERE id = ? AND companyId = ?', [id, user.companyId]);
+    await writeAuditLog({ action: 'DELETE', entityType: 'supplier', entityId: id, details: String(existing.name), userId, userName, ipAddress });
     return NextResponse.json({ message: 'Supplier deleted successfully' });
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to delete supplier' }, { status: 500 });
   }
 }

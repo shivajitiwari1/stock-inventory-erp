@@ -1,27 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { d1Query, d1Run } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 import { writeAuditLog, getAuditUser, getClientIp } from '@/lib/auditLog';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const contractors = await d1Query('SELECT * FROM contractors ORDER BY createdAt DESC');
+    const user = await getAuthUser(request);
+    const contractors = await d1Query('SELECT * FROM contractors WHERE companyId = ? ORDER BY createdAt DESC', [user.companyId]);
     return NextResponse.json(contractors);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
     const id = `${Date.now()}${Math.random().toString(36).slice(2)}`;
     const now = new Date().toISOString();
 
     await d1Run(
-      `INSERT INTO contractors (id, name, phone, role, company, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO contractors (id, companyId, name, phone, role, company, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
+        user.companyId,
         body.name,
         body.phone ?? null,
         body.role ?? null,
@@ -35,9 +41,11 @@ export async function POST(request: NextRequest) {
     const ipAddress = getClientIp(request);
     await writeAuditLog({ action: 'CREATE', entityType: 'contractor', entityId: id, details: body.name, userId, userName, ipAddress });
 
-    const [newContractor] = await d1Query('SELECT * FROM contractors WHERE id = ?', [id]);
+    const [newContractor] = await d1Query('SELECT * FROM contractors WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json(newContractor, { status: 201 });
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to create contractor' }, { status: 500 });
   }
 }

@@ -392,7 +392,7 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
 
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Description</label>
-            <textarea value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })}
+            <textarea value={formData.description ?? ''} onChange={e => setFormData({ ...formData, description: e.target.value })}
               className={inputCls} rows={3} placeholder="Optional description" />
           </div>
 

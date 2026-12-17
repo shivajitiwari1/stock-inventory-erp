@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { d1Query, d1Run } from '@/lib/d1';
+import { d1Query } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 
-function parseLog(row: any) {
+interface AuditRow { changes: string | null; [key: string]: unknown }
+
+function parseLog(row: AuditRow) {
   return {
     ...row,
     changes: row.changes ? JSON.parse(row.changes) : null,
@@ -10,14 +13,15 @@ function parseLog(row: any) {
 
 export async function GET(request: NextRequest) {
   try {
+    const user = await getAuthUser(request);
     const searchParams = request.nextUrl.searchParams;
     const action = searchParams.get('action');
     const userId = searchParams.get('userId');
-    const limit = parseInt(searchParams.get('limit') || '100');
+    const rawLimit = parseInt(searchParams.get('limit') || '100', 10);
+    const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 100));
 
-    let sql = 'SELECT * FROM audit_logs';
-    const params: any[] = [];
-    const conditions: string[] = [];
+    const conditions: string[] = ['companyId = ?'];
+    const params: (string | number)[] = [user.companyId];
 
     if (action) {
       conditions.push('action = ?');
@@ -29,47 +33,23 @@ export async function GET(request: NextRequest) {
       params.push(userId);
     }
 
-    if (conditions.length > 0) {
-      sql += ' WHERE ' + conditions.join(' AND ');
-    }
-
-    sql += ' ORDER BY timestamp DESC LIMIT ?';
     params.push(limit);
-
-    const rows = await d1Query(sql, params);
+    const rows = await d1Query<AuditRow>(
+      `SELECT * FROM audit_logs WHERE ${conditions.join(' AND ')} ORDER BY timestamp DESC LIMIT ?`,
+      params
+    );
     return NextResponse.json(rows.map(parseLog));
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const id = `${Date.now()}${Math.random().toString(36).slice(2)}`;
-    const now = new Date().toISOString();
-
-    await d1Run(
-      `INSERT INTO audit_logs
-         (id, action, entityType, entityId, userId, userName, changes, timestamp, ipAddress, details)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.action,
-        body.entityType || null,
-        body.entityId || null,
-        body.userId || null,
-        body.userName || null,
-        body.changes !== undefined ? JSON.stringify(body.changes) : null,
-        body.timestamp || now,
-        body.ipAddress || null,
-        body.details || null,
-      ]
-    );
-
-    const [row] = await d1Query('SELECT * FROM audit_logs WHERE id = ?', [id]);
-    return NextResponse.json(parseLog(row), { status: 201 });
-  } catch (error) {
-    return NextResponse.json({ error: 'Failed to create audit log' }, { status: 500 });
-  }
+/**
+ * Audit entries are written server-side (lib/auditLog.ts, stock services).
+ * The public forge endpoint is closed: clients cannot create audit records.
+ */
+export async function POST() {
+  return NextResponse.json({ error: 'Method not allowed' }, { status: 405 });
 }

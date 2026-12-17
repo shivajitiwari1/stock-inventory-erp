@@ -145,3 +145,32 @@ body {
 .dark ::-webkit-scrollbar             { background: #0f172a; }
 .dark ::-webkit-scrollbar-thumb       { background: #334155; border-radius: 4px; }
 .dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+/* ================================================================
+   LOGIN CREDIT BADGE ("Product of Medhavya")
+   Pill badge with pulsing dot + sweeping shine animation
+   ================================================================ */
+@keyframes credit-sheen {
+  0%   { transform: translateX(-150%) skewX(-18deg); }
+  55%  { transform: translateX(260%) skewX(-18deg); }
+  100% { transform: translateX(260%) skewX(-18deg); }
+}
+
+@keyframes credit-glow {
+  0%, 100% { box-shadow: 0 0 6px rgba(52, 211, 153, 0.15), inset 0 0 4px rgba(52, 211, 153, 0.05); }
+  50%      { box-shadow: 0 0 18px rgba(52, 211, 153, 0.45), inset 0 0 10px rgba(52, 211, 153, 0.12); }
+}
+
+.credit-sheen {
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgba(167, 243, 208, 0.55) 50%,
+    transparent 70%
+  );
+  animation: credit-sheen 3.5s ease-in-out infinite;
+}
+
+.credit-glow {
+  animation: credit-glow 3.5s ease-in-out infinite;
+}

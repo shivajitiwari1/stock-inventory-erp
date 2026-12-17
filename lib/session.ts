@@ -1,12 +1,15 @@
 import { SignJWT, jwtVerify } from 'jose';
 
 export const COOKIE_NAME = 'erp_session';
+export const MUST_CHANGE_COOKIE = 'erp_must_change';
 export const MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export interface SessionPayload {
   userId: string;
   email: string;
   role: string;
+  /** Session version - bumped on logout/password change to revoke tokens. */
+  sv?: number;
 }
 
 function getSecret(): Uint8Array {

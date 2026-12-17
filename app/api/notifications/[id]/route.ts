@@ -1,52 +1,61 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { d1Query, d1Run } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 
-// PUT — dismiss a notification OR edit its content
-export async function PUT(request: NextRequest, context: any) {
+type RouteContext = { params: Promise<{ id: string }> };
+
+interface NotificationRow { id: string; title: string; message: string; type: string; dismissedBy: string | null; [key: string]: unknown }
+
+function errorResponse(error: unknown) {
+  const status = (error as { status?: number })?.status;
+  if (status) return NextResponse.json({ error: (error as Error).message }, { status });
+  return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+}
+
+// PUT - dismiss a notification (as the session user) OR edit its content
+export async function PUT(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
 
-    const [existing] = await d1Query('SELECT * FROM notifications WHERE id = ?', [id]);
+    const [existing] = await d1Query<NotificationRow>('SELECT * FROM notifications WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!existing) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
     if (body.edit) {
-      // Edit mode: update title, message, type
       await d1Run(
-        'UPDATE notifications SET title = ?, message = ?, type = ? WHERE id = ?',
-        [body.title ?? existing.title, body.message ?? existing.message, body.type ?? existing.type, id]
+        'UPDATE notifications SET title = ?, message = ?, type = ? WHERE id = ? AND companyId = ?',
+        [body.title ?? existing.title, body.message ?? existing.message, body.type ?? existing.type, id, user.companyId]
       );
     } else {
-      // Dismiss mode: add userId to dismissedBy
+      // Dismiss for the authenticated user only - never a client-supplied id.
       const dismissedBy: string[] = JSON.parse(existing.dismissedBy ?? '[]');
-      const userId = body.dismissUserId;
-      if (userId && !dismissedBy.includes(userId)) {
-        dismissedBy.push(userId);
-      }
-      await d1Run('UPDATE notifications SET dismissedBy = ? WHERE id = ?', [JSON.stringify(dismissedBy), id]);
+      if (!dismissedBy.includes(user.id)) dismissedBy.push(user.id);
+      await d1Run('UPDATE notifications SET dismissedBy = ? WHERE id = ? AND companyId = ?', [JSON.stringify(dismissedBy), id, user.companyId]);
     }
 
-    const [updated] = await d1Query('SELECT * FROM notifications WHERE id = ?', [id]);
+    const [updated] = await d1Query<NotificationRow>('SELECT * FROM notifications WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json({ ...updated, dismissedBy: JSON.parse(updated.dismissedBy ?? '[]') });
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to update notification' }, { status: 500 });
+    return errorResponse(error);
   }
 }
 
-// DELETE — admin removes notification entirely
-export async function DELETE(_request: NextRequest, context: any) {
+// DELETE - admin removes notification entirely
+export async function DELETE(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   try {
-    const [existing] = await d1Query('SELECT * FROM notifications WHERE id = ?', [id]);
+    const user = await getAuthUser(request);
+    const [existing] = await d1Query('SELECT id FROM notifications WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!existing) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    await d1Run('DELETE FROM notifications WHERE id = ?', [id]);
+    await d1Run('DELETE FROM notifications WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json({ message: 'Deleted successfully' });
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to delete notification' }, { status: 500 });
+    return errorResponse(error);
   }
 }

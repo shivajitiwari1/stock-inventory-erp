@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { d1Query, d1Run } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 
 export async function GET(request: NextRequest) {
   try {
+    const user = await getAuthUser(request);
     const searchParams = request.nextUrl.searchParams;
     const warehouseId = searchParams.get('warehouseId');
     const productId = searchParams.get('productId');
 
-    const conditions: string[] = [];
-    const params: any[] = [];
+    const conditions: string[] = ['companyId = ?'];
+    const params: (string | number)[] = [user.companyId];
 
     if (warehouseId) {
       conditions.push('warehouseId = ?');
@@ -20,19 +22,21 @@ export async function GET(request: NextRequest) {
       params.push(productId);
     }
 
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const sql = `SELECT * FROM inventory ${where}`;
+    const sql = `SELECT * FROM inventory WHERE ${conditions.join(' AND ')}`;
 
-    const inventory = await d1Query<any>(sql, params);
+    const inventory = await d1Query(sql, params);
 
     return NextResponse.json(inventory);
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const user = await getAuthUser(request);
     const body = await request.json();
 
     const id = Date.now().toString() + Math.random().toString(36).slice(2);
@@ -48,11 +52,23 @@ export async function POST(request: NextRequest) {
       lostQuantity,
     } = body;
 
+    if (!productId || !warehouseId) {
+      return NextResponse.json({ error: 'productId and warehouseId are required' }, { status: 400 });
+    }
+
+    // Both references must belong to the caller's company.
+    const product = await d1Query('SELECT id FROM products WHERE id = ? AND companyId = ?', [productId, user.companyId]);
+    const warehouse = await d1Query('SELECT id FROM warehouses WHERE id = ? AND companyId = ?', [warehouseId, user.companyId]);
+    if (!product.length || !warehouse.length) {
+      return NextResponse.json({ error: 'Unknown product or warehouse' }, { status: 400 });
+    }
+
     await d1Run(
-      `INSERT INTO inventory (id, productId, warehouseId, totalQuantity, availableQuantity, reservedQuantity, damagedQuantity, lostQuantity, lastUpdated)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO inventory (id, companyId, productId, warehouseId, totalQuantity, availableQuantity, reservedQuantity, damagedQuantity, lostQuantity, lastUpdated)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
+        user.companyId,
         productId,
         warehouseId,
         totalQuantity     ?? 0,
@@ -64,9 +80,11 @@ export async function POST(request: NextRequest) {
       ]
     );
 
-    const rows = await d1Query<any>('SELECT * FROM inventory WHERE id = ?', [id]);
+    const rows = await d1Query('SELECT * FROM inventory WHERE id = ? AND companyId = ?', [id, user.companyId]);
     return NextResponse.json(rows[0], { status: 201 });
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Failed to create inventory' }, { status: 500 });
   }
 }
