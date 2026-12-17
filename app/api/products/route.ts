@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { d1Query, d1Run } from '@/lib/d1';
+import { RowDataPacket } from 'mysql2/promise';
+import { withTransaction } from '@/lib/d1';
 import { getAuthUser, handleApiError } from '@/lib/rbac';
+import { postStockEvent } from '@/services/stockService';
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,7 +28,7 @@ export async function GET(request: NextRequest) {
     const where = `WHERE ${conditions.join(' AND ')}`;
     const sql = `SELECT * FROM products ${where} ORDER BY createdAt DESC`;
 
-    const products = await d1Query(sql, params);
+    const products = await d1QuerySafe(sql, params);
 
     return NextResponse.json(products);
   } catch (error) {
@@ -34,6 +36,12 @@ export async function GET(request: NextRequest) {
     if (status) return NextResponse.json({ error: (error as Error).message }, { status });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
+}
+
+// Small indirection keeps the query typed while preserving the old shape.
+async function d1QuerySafe(sql: string, params: (string | number)[]): Promise<Record<string, unknown>[]> {
+  const { d1Query } = await import('@/lib/d1');
+  return d1Query<Record<string, unknown>>(sql, params);
 }
 
 export async function POST(request: NextRequest) {
@@ -59,38 +67,67 @@ export async function POST(request: NextRequest) {
     // Auto-generate a unique SKU since we no longer collect it from the user
     const sku = 'SKU-' + id.slice(-8).toUpperCase();
 
-    await d1Run(
-      `INSERT INTO products (id, companyId, name, sku, category, description, unitType, price, image, minQuantity, supplierId, supplierName, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, user.companyId, name, sku, '', description ?? null, unitType ?? null, price ?? null, image ?? null, minQuantity ?? null, supplierId ?? '', supplierName ?? '', now, now]
-    );
-
-    const rows = await d1Query('SELECT * FROM products WHERE id = ? AND companyId = ?', [id, user.companyId]);
-    const newProduct = rows[0];
-
-    // Create inventory records: for selected warehouse only, or all active warehouses
-    let warehouseIds: string[];
-    if (warehouseId) {
-      const wh = await d1Query('SELECT id FROM warehouses WHERE id = ? AND companyId = ?', [warehouseId, user.companyId]) as Array<{ id: string }>;
-      warehouseIds = wh.length ? [warehouseId] : [];
-    } else {
-      const whs = await d1Query('SELECT id FROM warehouses WHERE status = ? AND companyId = ?', ['ACTIVE', user.companyId]) as Array<{ id: string }>;
-      warehouseIds = whs.map((w) => w.id);
+    const openingQuantity = Number(body.openingQuantity ?? 0);
+    if (!Number.isFinite(openingQuantity) || openingQuantity < 0) {
+      return NextResponse.json({ error: 'openingQuantity must be a non-negative number' }, { status: 400 });
     }
-    for (const whId of warehouseIds) {
-      const invId = Date.now().toString() + Math.random().toString(36).slice(2);
-      await d1Run(
-        `INSERT INTO inventory (id, companyId, productId, warehouseId, totalQuantity, availableQuantity, reservedQuantity, damagedQuantity, lostQuantity, lastUpdated)
-         VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, ?)
-         ON DUPLICATE KEY UPDATE id = id`,
-        [invId, user.companyId, id, whId, now]
+    if (openingQuantity > 0 && !warehouseId) {
+      return NextResponse.json({ error: 'Select a warehouse for the opening quantity' }, { status: 400 });
+    }
+
+    const newProduct = await withTransaction(async (conn) => {
+      await conn.query(
+        `INSERT INTO products (id, companyId, name, sku, category, description, unitType, price, image, minQuantity, supplierId, supplierName, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, user.companyId, name, sku, '', description ?? null, unitType ?? null, price ?? null, image ?? null, minQuantity ?? null, supplierId ?? '', supplierName ?? '', now, now]
       );
-    }
+
+      // Create inventory records: for selected warehouse only, or all active warehouses
+      let warehouseIds: string[];
+      if (warehouseId) {
+        const [wh] = await conn.query<RowDataPacket[]>('SELECT id FROM warehouses WHERE id = ? AND companyId = ?', [warehouseId, user.companyId]);
+        if (!wh.length) throw Object.assign(new Error('Unknown warehouse'), { status: 400 });
+        warehouseIds = [warehouseId];
+      } else {
+        const [whs] = await conn.query<RowDataPacket[]>('SELECT id FROM warehouses WHERE status = ? AND companyId = ?', ['ACTIVE', user.companyId]);
+        warehouseIds = whs.map((w) => w.id);
+      }
+
+      for (const whId of warehouseIds) {
+        const invId = Date.now().toString() + Math.random().toString(36).slice(2);
+        await conn.query(
+          `INSERT INTO inventory (id, companyId, productId, warehouseId, totalQuantity, availableQuantity, reservedQuantity, damagedQuantity, lostQuantity, lastUpdated)
+           VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, ?)
+           ON DUPLICATE KEY UPDATE id = id`,
+          [invId, user.companyId, id, whId, now]
+        );
+
+        // Opening stock goes through the central engine (ledger-backed, auditable).
+        if (openingQuantity > 0 && whId === warehouseId) {
+          await postStockEvent(conn, {
+            companyId: user.companyId,
+            productId: id,
+            warehouseId: whId,
+            bucket: 'AVAILABLE',
+            qtyDelta: openingQuantity,
+            sourceType: 'OPENING',
+            sourceId: id,
+            sourceLineId: whId,
+            actorId: user.id,
+            actorName: user.name,
+            idempotencyScope: `OPENING:${id}:${whId}`,
+          });
+        }
+      }
+
+      const [rows] = await conn.query<RowDataPacket[]>('SELECT * FROM products WHERE id = ? AND companyId = ?', [id, user.companyId]);
+      return rows[0];
+    });
 
     return NextResponse.json(newProduct, { status: 201 });
   } catch (error) {
     const status = (error as { status?: number })?.status;
     if (status) return NextResponse.json({ error: (error as Error).message }, { status });
-    return NextResponse.json({ error: 'Failed to create product' }, { status: 500 });
+    return handleApiError(error);
   }
 }

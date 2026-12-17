@@ -76,7 +76,17 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     await d1Run('DELETE FROM stock_issues WHERE productId = ?', [id]);
     await d1Run('DELETE FROM stock_movements WHERE productId = ?', [id]);
     await d1Run('DELETE FROM inventory WHERE productId = ?', [id]);
-    await d1Run('DELETE FROM products WHERE id = ? AND companyId = ?', [id, user.companyId]);
+    try {
+      await d1Run('DELETE FROM products WHERE id = ? AND companyId = ?', [id, user.companyId]);
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'ER_ROW_IS_REFERENCED_2' || (err as { code?: string })?.code === 'ER_ROW_IS_REFERENCED') {
+        return NextResponse.json(
+          { error: 'Product has stock/ledger history and cannot be deleted (archive it instead)' },
+          { status: 409 }
+        );
+      }
+      throw err;
+    }
 
     return NextResponse.json({ message: 'Product deleted successfully' });
   } catch (error) {

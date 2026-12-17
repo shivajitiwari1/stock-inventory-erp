@@ -44,8 +44,8 @@ export default function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sortKey, setSortKey] = useState('');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [sortKey, setSortKey] = useState('createdAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const handleSort = (key: string) => {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -291,6 +291,7 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
     minQuantity: product?.minQuantity ? product.minQuantity.toString() : '',
     supplierId: product?.supplierId || '',
     supplierName: product?.supplierName || '',
+    openingQuantity: '',
   });
   const [warehouseId, setWarehouseId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -302,6 +303,11 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const openingQuantity = parseInt(formData.openingQuantity) || 0;
+    if (!product && openingQuantity > 0 && !warehouseId) {
+      window.alert('Opening quantity ke liye pehle Warehouse select karo.');
+      return;
+    }
     setSaving(true);
     try {
       const url = product ? `/api/products/${product.id}` : '/api/products';
@@ -314,6 +320,7 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
           price: parseFloat(formData.price) || 0,
           minQuantity: parseInt(formData.minQuantity) || 0,
           warehouseId: warehouseId || undefined,
+          openingQuantity: product ? undefined : openingQuantity,
         }),
       });
       if (response.ok) onSave(await response.json());
@@ -366,7 +373,7 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Min Quantity</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Min Quantity Alert</label>
               <input type="number" min="0" value={formData.minQuantity}
                 onChange={e => setFormData({ ...formData, minQuantity: e.target.value })}
                 className={inputCls} placeholder="e.g. 10" />
@@ -381,13 +388,28 @@ function ProductModal({ product, warehouses, suppliers, onClose, onSave }: {
           </div>
 
           {!product && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Warehouse</label>
-              <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className={inputCls}>
-                <option value="">All Warehouses</option>
-                {warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Warehouse</label>
+                <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className={inputCls}>
+                  <option value="">All Warehouses</option>
+                  {warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Quantity (Opening Stock)</label>
+                <input type="number" min="0" value={formData.openingQuantity}
+                  onChange={e => setFormData({ ...formData, openingQuantity: e.target.value })}
+                  className={inputCls} placeholder="e.g. 100" />
+                <p className="text-[11px] text-gray-400 dark:text-slate-500 mt-1">Initial stock for the selected warehouse (posted to the stock ledger).</p>
+              </div>
             </div>
+          )}
+
+          {product && (
+            <p className="text-xs text-gray-400 dark:text-slate-500">
+              Stock quantity is managed from the Inventory page - product edits never change stock.
+            </p>
           )}
 
           <div>
