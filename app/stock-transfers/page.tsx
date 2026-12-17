@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/components/AuthContext';
-import { FiPlus, FiEdit, FiTrash2, FiX, FiLoader, FiSearch } from 'react-icons/fi';
+import { FiPlus, FiEdit, FiTrash2, FiX, FiLoader, FiSearch, FiDownload } from 'react-icons/fi';
 
 interface Transfer {
   id: string;
@@ -221,6 +221,15 @@ export default function StockTransfersPage() {
                     {new Date(transfer.date).toLocaleDateString()}
                   </td>
                   <td className="px-6 py-4 text-sm space-x-2 text-center">
+                    <a
+                      href={`/stock-transfers/${transfer.id}/gate-pass`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-green-600 hover:text-green-800 inline-block"
+                      title="Download gate pass"
+                    >
+                      <FiDownload className="w-4 h-4" />
+                    </a>
                     <button
                       onClick={() => { setEditingTransfer(transfer); setShowModal(true); }}
                       className="text-blue-600 hover:text-blue-800 inline-block"
