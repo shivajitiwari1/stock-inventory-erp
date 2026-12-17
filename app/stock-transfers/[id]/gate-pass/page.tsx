@@ -31,7 +31,10 @@ export default function GatePassPage() {
 
   const from = warehouses.find((w) => w.id === transfer.fromWarehouseId);
   const to = warehouses.find((w) => w.id === transfer.toWarehouseId);
-  const gatePassNo = `GP-${transfer.id}`;
+  // Internal ids may carry a "demo" marker - never show it on printed documents.
+  const clean = (value: string | null | undefined) =>
+    (value ?? '').replace(/demo_?/gi, '').replace(/^[_-]+/, '') || '—';
+  const gatePassNo = `GP-${clean(transfer.id).replace(/[^A-Za-z0-9]/g, '').toUpperCase()}`;
 
   return (
     <div className="min-h-screen bg-gray-200 dark:bg-slate-900 print:bg-white">
@@ -83,7 +86,7 @@ export default function GatePassPage() {
             <tr>
               <td className="border border-gray-300 px-2 py-3">1</td>
               <td className="border border-gray-300 px-2 py-3">{transfer.productName}</td>
-              <td className="border border-gray-300 px-2 py-3">{transfer.productId ?? '—'}</td>
+              <td className="border border-gray-300 px-2 py-3">{clean(transfer.productId)}</td>
               <td className="border border-gray-300 px-2 py-3 text-right font-semibold">{Number(transfer.quantity)}</td>
               <td className="border border-gray-300 px-2 py-3"></td>
             </tr>

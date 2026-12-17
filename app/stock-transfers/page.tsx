@@ -51,6 +51,7 @@ export default function StockTransfersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortKey, setSortKey] = useState('');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [gatePassTransfer, setGatePassTransfer] = useState<Transfer | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -271,8 +272,40 @@ export default function StockTransfersPage() {
             });
             setShowModal(false);
             setEditingTransfer(null);
+            // Newly created transfer: show its gate pass immediately.
+            if (!editingTransfer) setGatePassTransfer(saved);
           }}
         />
+      )}
+
+      {gatePassTransfer && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setGatePassTransfer(null)}>
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-gray-800 dark:text-slate-100">Gate Pass Generated</h2>
+              <button onClick={() => setGatePassTransfer(null)} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700"><FiX className="w-5 h-5" /></button>
+            </div>
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Gate Pass No</span><span className="font-semibold text-gray-800 dark:text-slate-200">GP-{gatePassTransfer.id.replace(/demo_?/gi, '').replace(/^[_-]+/, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">From</span><span className="text-gray-800 dark:text-slate-200">{warehouseName(gatePassTransfer.fromWarehouseId)}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">To</span><span className="text-gray-800 dark:text-slate-200">{warehouseName(gatePassTransfer.toWarehouseId)}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Material</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.productName}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Quantity</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.quantity}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Status</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.status}</span></div>
+            </div>
+            <div className="flex gap-2 mt-5">
+              <a
+                href={`/stock-transfers/${gatePassTransfer.id}/gate-pass`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg"
+              >
+                <FiDownload /> Download Gate Pass
+              </a>
+              <button onClick={() => setGatePassTransfer(null)} className="px-4 py-2.5 text-sm rounded-lg border border-gray-300 dark:border-slate-600 text-gray-600 dark:text-slate-300">Close</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

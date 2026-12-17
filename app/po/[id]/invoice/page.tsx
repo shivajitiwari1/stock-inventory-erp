@@ -9,6 +9,7 @@ interface PoItem {
   orderedQty: string; rate: string; taxPercent: string;
 }
 interface Company { name: string; legalName: string | null; address: string | null; city: string | null; state: string | null; pincode: string | null; gstin: string | null; pan: string | null; phone: string | null; email: string | null }
+interface Warehouse { id: string; name: string }
 interface PoData {
   id: string; docNo: string; supplierName: string; warehouseId: string | null; projectSite: string | null;
   orderDate: string | null; expectedDate: string | null; paymentTerms: string | null; deliveryTerms: string | null;
@@ -44,13 +45,16 @@ function numToWords(num: number): string {
 export default function PoInvoicePage() {
   const params = useParams<{ id: string }>();
   const [po, setPo] = useState<PoData | null>(null);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!params?.id) return;
-    fetch(`/api/po/${params.id}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then(setPo)
+    Promise.all([
+      fetch(`/api/po/${params.id}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))),
+      fetch('/api/warehouses').then((r) => r.json()).catch(() => []),
+    ])
+      .then(([poData, whData]) => { setPo(poData); setWarehouses(Array.isArray(whData) ? whData : []); })
       .catch(() => setError('Purchase order could not be loaded.'));
   }, [params?.id]);
 
@@ -110,7 +114,7 @@ export default function PoInvoicePage() {
           </div>
           <div>
             <p className="text-[11px] uppercase tracking-wide text-gray-500">Deliver To</p>
-            <p className="font-semibold">{po.warehouseId ?? 'Main Warehouse'}</p>
+            <p className="font-semibold">{warehouses.find((w) => w.id === po.warehouseId)?.name ?? 'Main Warehouse'}</p>
             {po.projectSite && <p className="text-xs text-gray-600">Project: {po.projectSite}</p>}
           </div>
         </div>
