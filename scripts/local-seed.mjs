@@ -74,7 +74,7 @@ async function main() {
     await conn.query(
       `INSERT INTO companies (id, code, name) VALUES (?, ?, ?)
        ON DUPLICATE KEY UPDATE name = VALUES(name)`,
-      [companyId, 'MEDHAVYA', 'Medhavya']
+      [companyId, 'MEDHAVYA', 'SSB Group']
     );
 
     // System roles

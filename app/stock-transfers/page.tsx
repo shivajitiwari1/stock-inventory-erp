@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/components/AuthContext';
 import { FiPlus, FiEdit, FiTrash2, FiX, FiLoader, FiSearch, FiDownload } from 'react-icons/fi';
 
@@ -53,18 +53,26 @@ export default function StockTransfersPage() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [gatePassTransfer, setGatePassTransfer] = useState<Transfer | null>(null);
 
+  const loadTransfers = useCallback(async () => {
+    try {
+      const res = await fetch('/api/stock-transfers');
+      const list = await res.json();
+      const safe = Array.isArray(list) ? list : [];
+      setTransfers(safe);
+      writeCache(safe);
+    } catch {
+      // keep the current list on network errors
+    }
+  }, []);
+
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [trRes, whRes, prRes] = await Promise.all([
-          fetch('/api/stock-transfers'),
+        const [whRes, prRes] = await Promise.all([
           fetch('/api/warehouses'),
           fetch('/api/products'),
         ]);
-        const [trData, whData, prData] = await Promise.all([trRes.json(), whRes.json(), prRes.json()]);
-        const list = trData || [];
-        setTransfers(list);
-        writeCache(list);
+        const [whData, prData] = await Promise.all([whRes.json(), prRes.json()]);
         setWarehouses(whData || []);
         setProducts(prData || []);
       } catch (error) {
@@ -73,8 +81,9 @@ export default function StockTransfersPage() {
         setLoading(false);
       }
     };
+    loadTransfers();
     fetchData();
-  }, []);
+  }, [loadTransfers]);
 
   const warehouseName = (id: string) =>
     warehouses.find((w) => w.id === id)?.name || id;
@@ -272,18 +281,19 @@ export default function StockTransfersPage() {
             });
             setShowModal(false);
             setEditingTransfer(null);
-            // Newly created transfer: show its gate pass immediately.
+            // Newly created transfer: refresh list + show its gate pass.
+            loadTransfers();
             if (!editingTransfer) setGatePassTransfer(saved);
           }}
         />
       )}
 
       {gatePassTransfer && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setGatePassTransfer(null)}>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => { setGatePassTransfer(null); loadTransfers(); }}>
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-gray-800 dark:text-slate-100">Gate Pass Generated</h2>
-              <button onClick={() => setGatePassTransfer(null)} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700"><FiX className="w-5 h-5" /></button>
+              <button onClick={() => { setGatePassTransfer(null); loadTransfers(); }} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700"><FiX className="w-5 h-5" /></button>
             </div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Gate Pass No</span><span className="font-semibold text-gray-800 dark:text-slate-200">GP-{gatePassTransfer.id.replace(/demo_?/gi, '').replace(/^[_-]+/, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()}</span></div>
@@ -302,7 +312,7 @@ export default function StockTransfersPage() {
               >
                 <FiDownload /> Download Gate Pass
               </a>
-              <button onClick={() => setGatePassTransfer(null)} className="px-4 py-2.5 text-sm rounded-lg border border-gray-300 dark:border-slate-600 text-gray-600 dark:text-slate-300">Close</button>
+              <button onClick={() => { setGatePassTransfer(null); loadTransfers(); }} className="px-4 py-2.5 text-sm rounded-lg border border-gray-300 dark:border-slate-600 text-gray-600 dark:text-slate-300">Close</button>
             </div>
           </div>
         </div>

@@ -48,7 +48,7 @@ export default function GatePassPage() {
       <div className="mx-auto my-6 bg-white text-gray-900 shadow-xl print:shadow-none print:my-0 w-[210mm] max-w-full min-h-[297mm] p-[12mm] print:p-[10mm]">
         <div className="flex justify-between items-start border-b-2 border-gray-800 pb-3">
           <div>
-            <h1 className="text-xl font-bold">Medhavya</h1>
+            <h1 className="text-xl font-bold">SSB Group</h1>
             <p className="text-xs text-gray-600">Stock Inventory ERP - Material Gate Pass</p>
           </div>
           <div className="text-right">
