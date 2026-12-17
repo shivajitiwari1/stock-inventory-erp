@@ -14,6 +14,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const [header] = await d1Query('SELECT * FROM purchase_orders WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!header) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+    const [company] = await d1Query(
+      'SELECT name, legalName, address, city, state, pincode, gstin, pan, phone, email FROM companies WHERE id = ?',
+      [user.companyId]
+    );
+
     const items = await d1Query('SELECT * FROM purchase_order_items WHERE poId = ? ORDER BY id', [id]);
     const approvals = await d1Query(
       `SELECT a.id, a.status, a.currentStep, s.stepNo, s.requiredRole, s.decision, s.approverName, s.comment, s.decidedAt
@@ -26,7 +31,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       [id]
     );
 
-    return NextResponse.json({ ...(header as object), items, approvals, grns });
+    return NextResponse.json({ ...(header as object), company: company ?? null, items, approvals, grns });
   } catch (err) {
     return handleApiError(err);
   }

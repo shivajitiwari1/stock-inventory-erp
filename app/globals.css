@@ -3,6 +3,48 @@
 /* Enable .dark class-based dark mode for Tailwind v4 */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ================================================================
+   GLOBAL TYPE SCALE
+   One place to manage font sizes across the whole website.
+   All Tailwind text-* utilities are rem-based, so they scale
+   proportionally with the root size below.
+   ================================================================ */
+:root {
+  --app-font-scale: 0.9375; /* 15px base - compact ERP density */
+}
+
+html {
+  font-size: calc(16px * var(--app-font-scale));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-size: 0.875rem;      /* 14px - default body text */
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+/* Form controls follow the global scale instead of browser defaults */
+input, select, textarea, button {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Tables stay compact and readable */
+table { font-size: 0.875rem; }
+
+/* Small helper text */
+.text-helper { font-size: 0.75rem; }
+
+@media print {
+  html { font-size: 16px; }
+}
+
 :root {
   --background: #f9fafb;
   --foreground: #111827;

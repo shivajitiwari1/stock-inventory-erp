@@ -54,7 +54,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
         <span className="text-lg font-bold text-gray-800 dark:text-slate-100">Stock ERP</span>
       </div>
 
-      <main ref={mainRef} className={`flex-1 ${mainMargin} pt-20 lg:pt-4 px-2 pb-4 lg:px-3 overflow-y-auto bg-gray-50 dark:bg-slate-900 transition-all duration-300 min-w-0`}>
+      <main ref={mainRef} className={`flex-1 ${mainMargin} pt-20 lg:pt-4 px-2 pb-4 lg:px-3 overflow-y-auto bg-gray-50 dark:bg-slate-900 transition-all duration-300 min-w-0 print:ml-0 print:pt-0 print:px-0 print:overflow-visible print:bg-white`}>
         <NotificationBanner />
         {children}
       </main>

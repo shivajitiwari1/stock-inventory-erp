@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { FiPlus, FiX, FiSearch, FiCheck, FiSend, FiTrash2, FiEye, FiPackage } from 'react-icons/fi';
+import { FiPlus, FiX, FiSearch, FiCheck, FiSend, FiTrash2, FiEye, FiPackage, FiFileText } from 'react-icons/fi';
 import { useAuth } from '@/components/AuthContext';
 
 interface PoRow {
@@ -153,11 +153,12 @@ export default function PoPage() {
                 <th className="px-4 py-2.5 text-right">Received</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5">Created</th>
+                <th className="px-4 py-2.5 text-right">Invoice</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
-              {loading ? <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-400">Loading…</td></tr>
-                : rows.length === 0 ? <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-400">No purchase orders yet</td></tr>
+              {loading ? <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-400">Loading…</td></tr>
+                : rows.length === 0 ? <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-400">No purchase orders yet</td></tr>
                 : rows.map((r) => (
                   <tr key={r.id} onClick={() => openDetail(r.id)} className="cursor-pointer hover:bg-blue-50/50 dark:hover:bg-slate-700/50">
                     <td className="px-4 py-2.5 font-medium text-gray-800 dark:text-slate-200">{r.docNo}</td>
@@ -166,6 +167,18 @@ export default function PoPage() {
                     <td className="px-4 py-2.5 text-right text-gray-600 dark:text-slate-300">{Number(r.receivedTotal)}</td>
                     <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status}</span></td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{new Date(r.createdAt).toLocaleString()}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <a
+                        href={`/po/${r.id}/invoice`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300 text-[11px] font-bold hover:bg-blue-200 dark:hover:bg-blue-800/60 transition-colors"
+                        title="Open printable invoice (PDF)"
+                      >
+                        <FiFileText className="w-3.5 h-3.5" /> PDF
+                      </a>
+                    </td>
                   </tr>
                 ))}
             </tbody>
@@ -245,6 +258,14 @@ export default function PoPage() {
             <div className="px-5 py-4 space-y-4">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status}</span>
+                <a
+                  href={`/po/${detail.id}/invoice`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800/60"
+                >
+                  <FiFileText /> Invoice PDF
+                </a>
                 {detail.status === 'DRAFT' && canDo('po', 'edit') && <button onClick={() => act(detail.id, 'submit')} className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-blue-600 text-white rounded-lg"><FiSend /> Submit</button>}
                 {detail.status === 'SUBMITTED' && canDo('po', 'approve') && (
                   <>
