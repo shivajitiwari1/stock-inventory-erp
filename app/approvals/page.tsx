@@ -138,7 +138,7 @@ export default function ApprovalsPage() {
                     </td>
                     <td className="px-4 py-2.5">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.CANCELLED}`}>
-                        {r.status}
+                        {r.status.replace(/_/g, ' ')}
                       </span>
                     </td>
                     <td className="px-4 py-2.5">

@@ -148,7 +148,7 @@ export default function GateEntryPage() {
                     <td className="px-4 py-2.5 text-gray-600 dark:text-slate-300">{r.supplierName ?? '—'}</td>
                     <td className="px-4 py-2.5 text-gray-600 dark:text-slate-300">{r.vehicleNo ?? '—'}</td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{r.challanNo ?? '—'}</td>
-                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.CANCELLED}`}>{r.status}</span></td>
+                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.CANCELLED}`}>{r.status.replace(/_/g, ' ')}</span></td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{r.entryDate ?? new Date(r.createdAt).toLocaleDateString()}</td>
                   </tr>
                 ))}
@@ -205,7 +205,7 @@ export default function GateEntryPage() {
             </div>
             <div className="px-5 py-4 space-y-4">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.CANCELLED}`}>{detail.status}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.CANCELLED}`}>{detail.status.replace(/_/g, ' ')}</span>
                 {detail.status === 'ENTERED' && canDo('gate-entry', 'edit') && (
                   <>
                     <button onClick={() => act(detail.id, 'exit')} className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-green-600 text-white rounded-lg"><FiLogOut /> Record Exit</button>

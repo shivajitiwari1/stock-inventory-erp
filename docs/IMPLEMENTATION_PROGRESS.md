@@ -59,6 +59,8 @@ Shared engines (migration 0003):
 | Maker–checker approval engine | ✅ | `services/approvalService.ts`; self-approval 403, double approval 409 verified |
 | MREQ / PO / GRN document tables | ✅ | schema applied (migration 0003) |
 | Gate Entry | ✅ | `gate_entries` (migration 0009), `/gate-entry` UI, `/api/gate-entries` (+`[id]` exit/cancel); no stock impact; **9/9 integration checks** (generated GE number, exit-once 409, cross-company 404, staff 403) |
+| MRN (Material Received Note) | ✅ | MRN number allocated per receipt on the SAME GRN transaction (no duplicate posting), MRN fields (mrnDate, billDate, store entry, project name/address), A4 MRN print template (`/grn/[id]/mrn`) with Store Manager / Project Manager / GM Project signatures, private multi-attachment upload (JPG/PNG/WEBP/PDF with magic-byte validation, SHA-256 dedupe, company ownership on download); **11/11 security tests** (`tests/integration/mrn-attachments.mjs`) |
+| Local OCR extraction | ⛔ documented | No local OCR engine (Tesseract/PaddleOCR) is installed in this environment; manual entry workflow is fully functional - OCR can be plugged in later without changing the data model |
 | MREQ module (API + UI, maker–checker) | ✅ | `/mreq` page; create → submit → self-approve 403 → checker approve → double approve 409 |
 | PO module (API) | ✅ | create → submit → approve → issue verified over HTTP |
 | GRN module (API, atomic posting) | ✅ | over-receipt 409; posted; double post 409; concurrent post exactly one wins; inventory 35 available / 3 damaged, ledger matches, PO counters + status updated |

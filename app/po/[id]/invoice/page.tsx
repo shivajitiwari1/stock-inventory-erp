@@ -102,7 +102,7 @@ export default function PoInvoicePage() {
             <p className="text-sm font-semibold">{po.docNo}</p>
             <p className="text-xs text-gray-600">Date: {po.orderDate ?? '—'}</p>
             <p className="text-xs text-gray-600">Expected: {po.expectedDate ?? '—'}</p>
-            <p className="text-xs text-gray-600">Status: {po.status}</p>
+            <p className="text-xs text-gray-600">Status: {po.status.replace(/_/g, ' ')}</p>
           </div>
         </div>
 

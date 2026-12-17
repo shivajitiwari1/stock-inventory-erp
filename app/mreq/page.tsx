@@ -144,7 +144,7 @@ export default function MreqPage() {
                     <td className="px-4 py-2.5 text-gray-600 dark:text-slate-300">{r.requestorName ?? '—'}</td>
                     <td className="px-4 py-2.5 text-right text-gray-600 dark:text-slate-300">{r.itemCount}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status.replace(/_/g, ' ')}</span>
                     </td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{new Date(r.createdAt).toLocaleString()}</td>
                   </tr>
@@ -209,7 +209,7 @@ export default function MreqPage() {
             </div>
             <div className="px-5 py-4 space-y-4">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status.replace(/_/g, ' ')}</span>
                 {detail.status === 'DRAFT' && canDo('mreq', 'edit') && (
                   <button onClick={() => act(detail.id, 'submit')} className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-blue-600 text-white rounded-lg"><FiSend /> Submit</button>
                 )}

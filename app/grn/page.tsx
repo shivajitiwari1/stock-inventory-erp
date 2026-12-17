@@ -45,6 +45,9 @@ export default function GrnPage() {
   const [header, setHeader] = useState({ warehouseId: '', billNo: '', challanNo: '', vehicleNo: '', gateEntryNo: '', receiptDate: '' });
   const [draftLines, setDraftLines] = useState<DraftLine[]>([]);
   const [saving, setSaving] = useState(false);
+  const [attachments, setAttachments] = useState<Array<{ id: string; category: string; fileName: string; storedPath: string; mimeType: string }>>([]);
+  const [uploadCategory, setUploadCategory] = useState('ORIGINAL_MRN');
+  const [uploading, setUploading] = useState(false);
 
   const fetchRows = useCallback(async () => {
     setLoading(true);
@@ -93,6 +96,27 @@ export default function GrnPage() {
   const openDetail = async (id: string) => {
     const res = await fetch(`/api/grn/${id}`);
     if (res.ok) setDetail(await res.json());
+    const att = await fetch(`/api/grn/${id}/attachments`);
+    setAttachments(att.ok ? await att.json() : []);
+  };
+
+  const uploadFile = async (file: File) => {
+    if (!detail) return;
+    setUploading(true);
+    setMessage('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('category', uploadCategory);
+      const res = await fetch(`/api/grn/${detail.id}/attachments`, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) { setMessage(data.error ?? 'Upload failed'); return; }
+      setMessage(`Uploaded ${file.name}`);
+      const att = await fetch(`/api/grn/${detail.id}/attachments`);
+      if (att.ok) setAttachments(await att.json());
+    } finally {
+      setUploading(false);
+    }
   };
 
   const post = async (id: string) => {
@@ -189,7 +213,7 @@ export default function GrnPage() {
                     <td className="px-4 py-2.5 text-gray-600 dark:text-slate-300">{r.supplierName ?? '—'}</td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{r.billNo ?? '—'}</td>
                     <td className="px-4 py-2.5 text-right text-gray-600 dark:text-slate-300">{r.itemCount}</td>
-                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status}</span></td>
+                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status.replace(/_/g, ' ')}</span></td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{r.receiptDate ?? new Date(r.createdAt).toLocaleDateString()}</td>
                   </tr>
                 ))}
@@ -269,7 +293,10 @@ export default function GrnPage() {
             </div>
             <div className="px-5 py-4 space-y-4">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status.replace(/_/g, ' ')}</span>
+                <a href={`/grn/${detail.id}/mrn`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800/60">
+                  MRN Print
+                </a>
                 {detail.status === 'DRAFT' && canDo('grn', 'approve') && (
                   <button onClick={() => post(detail.id)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-green-600 text-white rounded-lg">
                     <FiCheckCircle /> Post to Stock
@@ -293,6 +320,39 @@ export default function GrnPage() {
                   ))}
                 </tbody>
               </table>
+
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400 mb-2">Attachments ({attachments.length})</h3>
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <select value={uploadCategory} onChange={(e) => setUploadCategory(e.target.value)} className={input}>
+                    <option value="ORIGINAL_MRN">Original MRN</option>
+                    <option value="SUPPLIER_INVOICE">Supplier Invoice</option>
+                    <option value="DELIVERY_CHALLAN">Delivery Challan</option>
+                    <option value="GATE_ENTRY">Gate Entry</option>
+                    <option value="MATERIAL_PHOTO">Material Photo</option>
+                    <option value="QUALITY_REPORT">Quality Report</option>
+                  </select>
+                  <label className={`px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer ${uploading ? 'bg-gray-300 text-gray-500 dark:bg-slate-600 dark:text-slate-400' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+                    {uploading ? 'Uploading…' : 'Upload file'}
+                    <input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" className="hidden" disabled={uploading}
+                      onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadFile(f); e.target.value = ''; }} />
+                  </label>
+                  <span className="text-[11px] text-gray-400">JPG, PNG, WEBP, PDF · max 15MB</span>
+                </div>
+                {attachments.length === 0 ? <p className="text-sm text-gray-400">No attachments</p> : (
+                  <ul className="space-y-1">
+                    {attachments.map((a) => (
+                      <li key={a.id} className="flex items-center justify-between gap-2 text-sm bg-gray-50 dark:bg-slate-700/50 rounded-lg px-3 py-1.5">
+                        <span className="truncate">
+                          <span className="text-[11px] font-semibold text-gray-500 dark:text-slate-400 mr-2">{a.category.replace(/_/g, ' ')}</span>
+                          {a.fileName}
+                        </span>
+                        <a href={`/api/files/${a.storedPath}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-800 text-xs font-medium shrink-0">view</a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           </div>
         </div>

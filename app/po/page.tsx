@@ -165,7 +165,7 @@ export default function PoPage() {
                     <td className="px-4 py-2.5 text-gray-600 dark:text-slate-300">{r.supplierName}</td>
                     <td className="px-4 py-2.5 text-right text-gray-600 dark:text-slate-300">{Number(r.orderedTotal)}</td>
                     <td className="px-4 py-2.5 text-right text-gray-600 dark:text-slate-300">{Number(r.receivedTotal)}</td>
-                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status}</span></td>
+                    <td className="px-4 py-2.5"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[r.status] ?? STATUS_STYLES.DRAFT}`}>{r.status.replace(/_/g, ' ')}</span></td>
                     <td className="px-4 py-2.5 text-gray-500 dark:text-slate-400">{new Date(r.createdAt).toLocaleString()}</td>
                     <td className="px-4 py-2.5 text-right">
                       <a
@@ -257,7 +257,7 @@ export default function PoPage() {
             </div>
             <div className="px-5 py-4 space-y-4">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_STYLES[detail.status] ?? STATUS_STYLES.DRAFT}`}>{detail.status.replace(/_/g, ' ')}</span>
                 <a
                   href={`/po/${detail.id}/invoice`}
                   target="_blank"
@@ -318,7 +318,7 @@ export default function PoPage() {
                       {detail.grns.map((g) => (
                         <li key={g.id} className="flex items-center gap-2 text-gray-600 dark:text-slate-300">
                           <FiPackage className="text-gray-400" /> {g.docNo}
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-700">{g.status}</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-700">{g.status.replace(/_/g, ' ')}</span>
                           <a href="/grn" className="text-blue-600 text-xs hover:underline flex items-center gap-0.5"><FiEye /> open</a>
                         </li>
                       ))}

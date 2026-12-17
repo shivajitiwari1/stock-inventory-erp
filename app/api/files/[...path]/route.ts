@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { d1Query } from '@/lib/d1';
+import { getAuthUser } from '@/lib/rbac';
 
 const ALLOWED_EXTENSIONS: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
 
 /**
@@ -16,7 +19,7 @@ const ALLOWED_EXTENSIONS: Record<string, string> = {
  * are rejected.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   try {
@@ -32,6 +35,13 @@ export async function GET(
     const mime = ALLOWED_EXTENSIONS[ext];
     if (!mime) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+
+    // Ownership: receipt attachments are only served to the owning company.
+    if (segments[0] === 'mrn' && segments[1]) {
+      const user = await getAuthUser(request);
+      const [grn] = await d1Query('SELECT id FROM grn_receipts WHERE id = ? AND companyId = ?', [segments[1], user.companyId]);
+      if (!grn) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
     // Resolve symlinks/reparse points and re-check containment.

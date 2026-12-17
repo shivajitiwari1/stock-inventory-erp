@@ -55,7 +55,7 @@ export default function GatePassPage() {
             <h2 className="text-lg font-bold tracking-wide">GATE PASS</h2>
             <p className="text-sm font-semibold">{gatePassNo}</p>
             <p className="text-xs text-gray-600">Date: {new Date(transfer.date).toLocaleDateString('en-IN')}</p>
-            <p className="text-xs text-gray-600">Status: {transfer.status}</p>
+            <p className="text-xs text-gray-600">Status: {transfer.status.replace(/_/g, ' ')}</p>
           </div>
         </div>
 

@@ -84,6 +84,10 @@ export async function POST(request: NextRequest) {
       const docNo = await allocateDocumentNumber(conn, {
         companyId: user.companyId, docType: 'GRN', fiscalYear: fiscalYearFor(), prefix: 'GRN-',
       });
+      // MRN and GRN share this one receipt transaction (no duplicate posting).
+      const mrnNo = await allocateDocumentNumber(conn, {
+        companyId: user.companyId, docType: 'MRN', fiscalYear: fiscalYearFor(), prefix: 'MRN-',
+      });
 
       let supplierId: string | null = asId(body.supplierId);
       let supplierName: string | null = asString(body.supplierName, 255);
@@ -100,10 +104,13 @@ export async function POST(request: NextRequest) {
 
       await conn.query(
         `INSERT INTO grn_receipts
-           (id, companyId, docNo, poId, supplierId, supplierName, warehouseId, projectSite,
+           (id, companyId, docNo, mrnNo, mrnDate, billDate, storeEntryNo, projectName, projectAddress,
+            poId, supplierId, supplierName, warehouseId, projectSite,
             gateEntryNo, challanNo, billNo, vehicleNo, receivedBy, inspectedBy, receiptDate, status, createdBy, remarks)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)`,
-        [grnId, user.companyId, docNo, poId, supplierId, supplierName, warehouseId,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)`,
+        [grnId, user.companyId, docNo, mrnNo, asDateString(body.mrnDate), asDateString(body.billDate),
+         asString(body.storeEntryNo, 50), asString(body.projectName, 150), asString(body.projectAddress, 1000),
+         poId, supplierId, supplierName, warehouseId,
          asString(body.projectSite, 100), asString(body.gateEntryNo, 50), asString(body.challanNo, 50),
          asString(body.billNo, 50), asString(body.vehicleNo, 50), asString(body.receivedBy, 255),
          asString(body.inspectedBy, 255), asDateString(body.receiptDate), user.id, asString(body.remarks, 1000)]

@@ -224,7 +224,7 @@ export default function StockTransfersPage() {
                       transfer.status === 'PENDING' ? 'bg-yellow-100 text-yellow-700' :
                       'bg-red-100 text-red-700'
                     }`}>
-                      {transfer.status}
+                      {transfer.status.replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-sm text-gray-500 hidden md:table-cell">
@@ -301,7 +301,7 @@ export default function StockTransfersPage() {
               <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">To</span><span className="text-gray-800 dark:text-slate-200">{warehouseName(gatePassTransfer.toWarehouseId)}</span></div>
               <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Material</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.productName}</span></div>
               <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Quantity</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.quantity}</span></div>
-              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Status</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.status}</span></div>
+              <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-slate-400">Status</span><span className="text-gray-800 dark:text-slate-200">{gatePassTransfer.status.replace(/_/g, ' ')}</span></div>
             </div>
             <div className="flex gap-2 mt-5">
               <a

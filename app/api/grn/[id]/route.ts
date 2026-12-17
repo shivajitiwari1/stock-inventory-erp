@@ -13,8 +13,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const [header] = await d1Query('SELECT * FROM grn_receipts WHERE id = ? AND companyId = ?', [id, user.companyId]);
     if (!header) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    const [company] = await d1Query(
+      'SELECT name, legalName, address, city, state, pincode, gstin, phone, email FROM companies WHERE id = ?',
+      [user.companyId]
+    );
     const items = await d1Query('SELECT * FROM grn_items WHERE grnId = ? ORDER BY id', [id]);
-    return NextResponse.json({ ...(header as object), items });
+    return NextResponse.json({ ...(header as object), company: company ?? null, items });
   } catch (err) {
     return handleApiError(err);
   }
